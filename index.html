@@ -92,10 +92,10 @@ function move(delta){const i=active?indexById.get(active.sid):0;const n=flat[i+d
 function detail(title,body,extra=''){const d=E('div','detail-card');append(d,E('div','small muted',title),E('div','',body||'未収録'));if(extra)d.append(E('div','small muted',extra));return d}
 function legend(){const d=E('div','legend');for(const [r,name] of Object.entries(roleNames)){const x=E('span','role-'+r,r==='other'?name:r+' '+name);x.style.color='var(--role)';d.append(x)}return d}
 function renderPanel(){const f=current();if(!f)return;const s=f.s,it=itemFor(s),i=indexById.get(s.id),content=$('panelContent');$('position').textContent=`段落 ${f.pi+1} · ${i+1}/${flat.length} 文`;$('prev').disabled=i===0;$('next').disabled=i===flat.length-1;for(const b of $('tabs').children)b.setAttribute('aria-selected',b.dataset.tab===tab);content.replaceChildren();if(it&&mode!=='sentence')content.append(E('div','selected-en',selectedText()));if(original&&s.original===undefined)content.append(E('p','warning','補完前の原文は未収録です。'));if(mode==='word'&&it){
-content.append(wordButton(s,it),detail('文脈上の意味',it.meaning),detail('原形・品詞',[it.lemma,it.pos].filter(Boolean).join(' / ')));if(it.grammar)content.append(detail('語法',it.grammar))}else if(it&&mode==='phrase'){content.append(detail('フレーズの和訳',it.translation,it.role?`${it.role} ${roleNames[roleKey(it.role)]}`:''));if(it.grammar)content.append(detail('構文',it.grammar))}else if(it&&mode==='structure'){content.append(detail((it.role||it.type||'構文')+' '+(roleNames[roleKey(it.role)]||''),it.grammar||it.description||it.translation,it.text))}
+content.append(wordButton(s,it),detail('文脈上の意味',it.meaning),detail('原形・品詞',[it.lemma,it.pos].filter(Boolean).join(' / ')));if(it.grammar)content.append(detail('語法',it.grammar))}else if(it&&mode==='phrase'){if(!original)content.append(wordButton(s,phraseEntry(it),true));content.append(detail('フレーズの和訳',it.translation,it.role?`${it.role} ${roleNames[roleKey(it.role)]}`:''));if(it.grammar)content.append(detail('構文',it.grammar))}else if(it&&mode==='structure'){content.append(detail((it.role||it.type||'構文')+' '+(roleNames[roleKey(it.role)]||''),it.grammar||it.description||it.translation,it.text))}
 if(tab==='natural'){const full=E('p','translation',s.translation||'和訳は未収録です。');if(it&&mode!=='sentence'){const d=E('details','detail-card');d.append(E('summary','','一文全体の和訳'),full,E('span','pill',sources[s.translation_source]||'出典未指定'));content.append(d)}else content.append(full,E('span','pill',sources[s.translation_source]||'出典未指定'))}else if(tab==='literal'){content.append(E('p','translation',s.literal_translation||'直訳は未収録です。'))}else{content.append(E('p','translation',s.grammar||'構文解説は未収録です。'));const parts=collection(s,'structure');if(parts.length){content.append(legend());for(const p of parts){const b=btn('',()=>{if(mode!=='structure')switchMode('structure');selectSentence(s.id,p.id,p.start)},'detail-card');b.style.textAlign='left';b.style.width='100%';append(b,E('div','role-'+roleKey(p.role),`${p.role||p.type||'構文'} · ${p.text}`),E('div','small muted',[p.translation,p.grammar||p.description].filter(Boolean).join(' — ')||'解説未収録'));b.firstChild.style.color='var(--role)';content.append(b)}}}
 if(tab!=='natural')content.append(E('span','pill','自然な和訳の出典：'+(sources[s.translation_source]||'未指定')));if((mode==='phrase'||mode==='word'||mode==='structure')&&!it){const options=collection(s,mode);if(options.length){const d=E('div','stack');d.append(E('div','small muted','選択できる語句'));for(const x of options){d.append(btn(x.text+(x.role?' · '+x.role:''),()=>selectSentence(s.id,x.id,x.start)))}content.append(d)}else content.append(E('p','small muted','この文の語句データは未収録です。'))}else if(it){const overlaps=collection(s,mode).filter(x=>x.id!==it.id&&x.start<it.end&&x.end>it.start);if(overlaps.length){const d=E('div','row');d.append(E('span','small muted','重複する語句：'));for(const x of overlaps)d.append(btn(x.text,()=>selectSentence(s.id,x.id,x.start)));content.append(d)}}
-if(!original&&!(mode==='word'&&it))content.append(btn('＋ 単語を選んで追加',()=>chooseWord(s)));
+if(!original&&!(mode==='word'&&it))content.append(btn('＋ 単語・フレーズを選んで追加',()=>chooseWord(s)));
 if(s.words.length&&mode!=='word'){const words=E('details','detail-card');words.append(E('summary','','単語・熟語（'+s.words.length+'）'));for(const w of s.words)words.append(E('p','small',`${w.text} — ${w.meaning||'意味未収録'}${w.pos?' / '+w.pos:''}`));content.append(words)}if(!original&&s.answers.length){const d=E('details','detail-card');d.append(E('summary','','正答・補完箇所'));for(const a of s.answers)d.append(E('p','small',`${a.blank?`(${a.blank}) `:''}${a.answer||'削除'}${a.grammar?' — '+a.grammar:''}`));content.append(d)}const marks=progress().bookmarks.filter(b=>b.sid===s.id&&b.kind===active.kind&&b.item===active.item);if(marks.length)content.append(E('p','small muted','保存済み'+(marks[0].note?' · '+marks[0].note:'')));content.scrollTop=0}
 function getSelectionText(){const s=window.getSelection();if(!s||s.isCollapsed)return '';const a=s.anchorNode,b=s.focusNode;if(!$('article').contains(a)||!$('article').contains(b))return '';return s.toString().trim()}
 $('article').addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()};rangeText=''});$('article').addEventListener('pointerup',e=>{if(!down)return;const selected=getSelectionText();if(selected){rangeText=selected;suppressClick=Date.now()+600}else if(performance.now()-down.t>480||Math.hypot(e.clientX-down.x,e.clientY-down.y)>12)suppressClick=Date.now()+400;down=null});document.addEventListener('selectionchange',()=>{const t=getSelectionText();if(t)rangeText=t});$('article').addEventListener('click',e=>{const n=e.target.closest('.sentence');if(!n||Date.now()<suppressClick||getSelectionText())return;const seg=e.target.closest('.segment');let char=seg?+seg.dataset.start:null;const caret=document.caretRangeFromPoint?.(e.clientX,e.clientY);if(caret&&caret.startContainer.parentElement===seg)char=Math.min(+seg.dataset.end-1,+seg.dataset.start+caret.startOffset);selectSentence(n.dataset.sid,seg?.dataset.item||'',char)});$('article').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('sentence')){e.preventDefault();selectSentence(e.target.dataset.sid)}});
@@ -119,11 +119,17 @@ function normalizeWords(entries){
     pos:txt(w.pos), lemma:txt(w.lemma), translation:txt(w.translation)
   }))
 }
-function wordButton(s,w){
-  const exists=state.vocabulary.some(v=>v.sentence===s.text&&v.text===w.text&&v.meaning===txt(w.meaning))
-  const b=btn(exists?'登録済み':'＋ 単語に追加',()=>{
+function phraseEntry(p){return {...p,meaning:p.translation||p.meaning||''}}
+function wordButton(s,w,phrase=false){
+  const exists=()=>state.vocabulary.some(v=>v.sentence===s.text&&v.text===w.text&&v.meaning===txt(w.meaning))
+  const b=btn(exists()?'登録済み':phrase?'＋ フレーズを追加':'＋ 単語に追加',()=>{
     const entry={text:w.text,sentence:s.text,title:lesson.title,meaning:txt(w.meaning),
       pos:w.pos,lemma:w.lemma,translation:s.translation}
+    if(exists()){
+      b.disabled=true
+      b.textContent='登録済み'
+      return
+    }
     state.vocabulary.unshift(entry)
     if(!save()){state.vocabulary.shift();return}
     b.disabled=true
@@ -131,11 +137,34 @@ function wordButton(s,w){
     if($('modal').open)renderPanel()
     else notify('「'+w.text+'」を単語一覧に追加しました')
   })
-  b.disabled=exists
+  b.disabled=exists()
   return b
 }
 function chooseWord(s){
   const list=E('div','stack')
+  const phrases=s.phrases.map(phraseEntry)
+  const tokens=E('div','row'),preview=E('div','row between')
+  let first=null
+  list.append(E('p','small muted','フレーズの最初と最後の単語を順にタップしてください。'),tokens,preview)
+  for(const match of s.text.matchAll(/[A-Za-z]+(?:['’‑-][A-Za-z]+)*/g)){
+    const start=match.index,end=start+match[0].length
+    tokens.append(btn(match[0],()=>{
+      if(!first){
+        first={start,end}
+        preview.replaceChildren(E('span','',match[0]+' … 最後の単語を選択'))
+        return
+      }
+      const text=s.text.slice(Math.min(first.start,start),Math.max(first.end,end))
+      first=null
+      const entry=phrases.find(p=>p.text===text)||s.words.find(w=>w.text===text)||{text}
+      preview.replaceChildren(E('span','',[text,entry.meaning].filter(Boolean).join(' — ')),wordButton(s,entry,true))
+    }))
+  }
+  if(s.phrases.length)list.append(E('h3','','教材のフレーズ'))
+  for(const entry of phrases){
+    list.append(append(E('div','row between'),E('span','',[entry.text,entry.meaning].filter(Boolean).join(' — ')),wordButton(s,entry,true)))
+  }
+  list.append(E('h3','','単語・熟語'))
   const words=[...s.words]
   for(const [text] of s.text.matchAll(/[A-Za-z]+(?:['’‑-][A-Za-z]+)*/g)){
     if(!words.some(w=>w.text===text))words.push({text})
@@ -147,11 +176,11 @@ function chooseWord(s){
     seen.add(label)
     list.append(append(E('div','row between'),E('span','',label),wordButton(s,w)))
   }
-  dialog('単語を選んで追加',E('p','selected-en',s.text),list,btn('単語一覧を見る',showWords))
+  dialog('単語・フレーズを選んで追加',E('p','selected-en',s.text),list,btn('単語一覧を見る',showWords))
 }
 function showWords(){
   const list=E('div','stack')
-  if(!state.vocabulary.length)list.append(E('p','muted','英文をタップし、「＋ 単語を選んで追加」から登録できます。'))
+  if(!state.vocabulary.length)list.append(E('p','muted','英文をタップし、「＋ 単語・フレーズを選んで追加」から登録できます。'))
   for(const w of state.vocabulary){
     const card=E('article','detail-card stack')
     const remove=btn('削除',()=>{
