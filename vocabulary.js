@@ -209,6 +209,18 @@ const vocabularyAI = (() => {
   #deck .example{font:1.22em/1.25 Georgia,serif}
   #deck mark{background:linear-gradient(transparent 64%,#c6e5c4 64%);color:var(--green);font-weight:bold}
   #deck .tools{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  #deck .playback{display:flex;align-items:center;gap:3px}
+  #deck .playback button{padding:4px 7px}
+  #deck .cycle{border:1px solid #b9ccbf;border-radius:10px;font-size:12px}
+  #deck .cycle[aria-pressed=true]{background:#deece3;border-color:#94b39e}
+  #deck .stopCycle{font-size:12px;padding:4px 8px;border:1px solid #adc3b6;background:#eef5ee}
+  #deck .countdown{position:absolute;bottom:7px;left:7%;right:7%;height:2px;border-radius:2px;background:#3e805c18;overflow:hidden;pointer-events:none}
+  #deck .countdown i{display:block;height:100%;background:#54876780;transform-origin:left}
+  @media(max-width:450px),(max-height:550px){
+    #deck .playback .mix{font-size:0;width:34px;padding:0}
+    #deck .mix:before{content:"⇄";font-size:20px}
+    #deck .ranges button{padding-inline:6px}
+  }
   #deck .rate{background:#ffffff96;border:1px solid #d2dcd2;flex:1}
   #deck .rate:last-child{color:#fff;background:var(--green)}
   #deck .empty{display:grid;place-content:center;text-align:center;padding:24px;gap:14px;height:100%;cursor:default;touch-action:auto}
@@ -250,13 +262,55 @@ const vocabularyAI = (() => {
     b.title=name;b.setAttribute('aria-label',name)
     return b
   }
+  let cycling=false,cycleButton,stopButton,meter,timer
+  const interval=2000
+  function clearCycleClock(){
+    clearTimeout(timer)
+    meter?.remove()
+    meter=null
+  }
+  function syncCycle(){
+    cycleButton.setAttribute('aria-pressed',String(cycling))
+    cycleButton.textContent=cycling?'順繰り ON':'順繰り OFF'
+    stopButton.hidden=!cycling
+  }
+  function stopCycle(){
+    cycling=false
+    clearCycleClock()
+    syncCycle()
+  }
+  function startCycleClock(){
+    clearCycleClock()
+    if(!cycling)return
+    if(!current()||!deck.open||document.hidden)return stopCycle()
+    const bar=E('i')
+    meter=append(E('div','countdown'),bar)
+    meter.setAttribute('aria-hidden','true')
+    pile.append(meter)
+    bar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],
+      {duration:interval,easing:ms(1)?'linear':'steps(4)',fill:'forwards'})
+    timer=setTimeout(()=>{
+      if(!cycling||locked)return
+      cancelDrag()
+      advance(true,true)
+    },interval)
+  }
+  function toggleCycle(){
+    if(cycling)return stopCycle()
+    if(locked||!current())return
+    cycling=true
+    syncCycle()
+    back=false;page=-1
+    render()
+    startCycleClock()
+  }
   function open(){
     if(!deck){
       document.head.append(E('style','',css))
       deck=E('dialog')
       deck.id='deck'
-      deck.onclose=clearRatingConfetti
-      document.addEventListener('visibilitychange',()=>{if(document.hidden)clearRatingConfetti()})
+      deck.onclose=()=>{stopCycle();clearRatingConfetti()}
+      document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCycle();clearRatingConfetti()}})
       deck.setAttribute('aria-label','単語帳')
       document.body.append(deck)
       deck.oncancel=e=>{e.preventDefault();if(!locked)desk.hidden?finishForm():close()}
@@ -280,7 +334,11 @@ const vocabularyAI = (() => {
     const addButton=icon('＋','単語を追加',()=>edit())
     addButton.classList.add('solid')
     scope=append(E('div','ranges'),...['すべて','覚えていない'].map((t,i)=>btn(t,()=>{review=!!i;rebuild()})))
-    shuffleButton=btn('⇄  シャッフル',shuffle)
+    shuffleButton=btn('⇄  シャッフル',shuffle,'mix')
+    shuffleButton.setAttribute('aria-label','シャッフル')
+    cycleButton=btn('',toggleCycle,'cycle')
+    stopButton=btn('■ 停止',stopCycle,'stopCycle')
+    syncCycle()
     pile=E('div','pile')
     pile.tabIndex=0
     pile.setAttribute('role','button')
@@ -296,8 +354,8 @@ const vocabularyAI = (() => {
     pile.onpointercancel=pile.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
     pile.oncontextmenu=e=>e.preventDefault()
     tools=E('div','tools')
-    rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),btn('↑  覚えた',()=>grade(true),'rate'))
-    desk.append(line(lookup,addButton),line(scope,shuffleButton),pile,rates,tools)
+    rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),stopButton,btn('↑  覚えた',()=>grade(true),'rate'))
+    desk.append(line(lookup,addButton),line(scope,append(E('div','playback'),cycleButton,shuffleButton)),pile,rates,tools)
     message=E('div','msg')
     message.setAttribute('role','status')
     message.hidden=true
@@ -310,6 +368,7 @@ const vocabularyAI = (() => {
   }
   function close(){
     if(locked)return
+    stopCycle()
     cancelDrag()
     locked=true
     desk.inert=true
@@ -337,6 +396,7 @@ const vocabularyAI = (() => {
     if(!keep||old!==current()){back=false;page=-1}
     dirty=false
     render()
+    if(cycling&&(!keep||old!==current()))startCycleClock()
   }
   function highlightExample(s,w){
     const el=E('div','example'),text=s.example
@@ -381,6 +441,7 @@ const vocabularyAI = (() => {
       b.classList.toggle('chosen',!!i===review)
       b.setAttribute('aria-pressed',String(!!i===review))
     })
+    cycleButton.disabled=!w
     shuffleButton.disabled=order.length<2
     pile.replaceChildren()
     tools.replaceChildren()
@@ -399,6 +460,7 @@ const vocabularyAI = (() => {
     preview.setAttribute('aria-hidden','true')
     if(next!==w)preview.append(E('div','copy term preview',next.lemma||next.text))
     pile.append(E('div','sheet far'),preview,append(E('div','motion'),flip))
+    if(meter)pile.append(meter)
     paintBack()
     if(needsWork(w)){
       if(busy.has(w))tools.append(needsExamples(w)?'例文を取得中…':'原形を確認中…')
@@ -475,13 +537,15 @@ const vocabularyAI = (() => {
   }
   function lock(){
     locked=true
-    desk.inert=true
+    clearCycleClock()
+    for(const el of desk.querySelectorAll('button,input,.pile'))if(el!==stopButton&&el!==cycleButton)el.inert=true
   }
   function unlock(){
     locked=false
-    desk.inert=false
+    for(const el of desk.querySelectorAll('[inert]'))el.inert=false
     if(dirty)rebuild(true)
     else render()
+    startCycleClock()
     pile.focus({preventScroll:true})
   }
   function quizEffectsAllowed(){return deck?.open && ms(1)>0}
@@ -565,19 +629,22 @@ const vocabularyAI = (() => {
    if(confettiFrame===null)confettiFrame=requestAnimationFrame(drawRatingConfetti);
   }
   
-  async function grade(known){
+  function grade(known){return advance(known,false)}
+  async function advance(known,automatic){
     if(locked||!current()||drag)return
     lock()
-    const w=current(),old=w.status
-    w.status=known?'known':'review'
-    if(!save()){w.status=old;unlock();return flash('保存できませんでした')}
-    haptic()
-    if(known)ratingConfetti(old==='review'?'gold':'yes')
+    if(!automatic){
+      const w=current(),old=w.status
+      w.status=known?'known':'review'
+      if(!save()){w.status=old;unlock();return flash('保存できませんでした')}
+      haptic()
+      if(known)ratingConfetti(old==='review'?'gold':'yes')
+    }
     const node=pile.querySelector('.motion'),dir=known?-1:1
     const out='perspective(900px) translateY('+dir*115+'dvh) rotate('+dir*8+'deg) rotateX('+dir*-10+'deg)'
     pile.children[1].animate([{transform:'none'}],{duration:ms(240),fill:'forwards'})
     await node.animate([{transform:node.style.transform||'none'},{transform:out}],{duration:ms(245),easing:'ease-in',fill:'forwards'}).finished
-    if(review&&known)order.splice(index,1)
+    if(!automatic&&review&&known)order.splice(index,1)
     else index++
     if(index>=order.length)index=0
     back=false;page=-1
@@ -612,6 +679,7 @@ const vocabularyAI = (() => {
   }
   function edit(w){
     if(locked||drag)return
+    stopCycle()
     desk.hidden=true
     const form=E('form','editor')
     const input=E('input')
