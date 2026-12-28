@@ -65,13 +65,13 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manip
 </style>
 </head>
 <body>
-<main id="home" class="home"><div class="home-inner"><header class="home-head"><div><div class="brand">Margin.</div><div class="eyebrow">ENGLISH READING</div></div><div class="row"><button id="account" class="quiet">ログイン</button><button id="homeSettings" class="quiet" aria-label="設定">設定</button></div></header><section class="hero"><h1>英文を、読み進める。</h1><p class="muted">分からない一文だけを、必要なときに。</p></section><section id="resume" class="resume" hidden></section><div class="actions"><button id="importBtn" class="primary">＋ 教材を読み込む</button><button id="wordsBtn">単語</button><button id="reviewBtn">ブックマーク・復習</button></div><section class="stack"><div class="row between"><h2>教材一覧</h2><span id="count" class="muted small"></span></div><input id="search" type="search" placeholder="教材名・出典で検索" aria-label="教材検索"><div id="library" class="stack"></div></section><p class="small muted">教材・単語・学習履歴はこのブラウザに保存されます。設定からバックアップできます。</p></div></main>
+<main id="home" class="home"><div class="home-inner"><header class="home-head"><div><div class="brand">Margin.</div><div class="eyebrow">ENGLISH READING</div></div><div class="row"><button id="account" class="quiet">ログイン</button><button id="homeSettings" class="quiet" aria-label="設定">設定</button></div></header><section class="hero"><h1>英文を、読み進める。</h1><p class="muted">分からない一文だけを、必要なときに。</p></section><section id="resume" class="resume" hidden></section><div class="actions"><button id="importBtn" class="primary">＋ 教材を読み込む</button><button id="wordsBtn">単語帳</button><button id="reviewBtn">ブックマーク・復習</button></div><section class="stack"><div class="row between"><h2>教材一覧</h2><span id="count" class="muted small"></span></div><input id="search" type="search" placeholder="教材名・出典で検索" aria-label="教材検索"><div id="library" class="stack"></div></section><p class="small muted">教材・単語・学習履歴はこのブラウザに保存されます。設定からバックアップできます。</p></div></main>
 <main id="reader" class="reader" hidden><header class="reader-header"><div class="row"><button id="backHome" class="icon quiet" aria-label="ホームに戻る">‹</button><div class="grow"><div id="readerTitle" class="reader-title"></div><div id="readerProgress" class="small muted"></div><div class="progress"><i id="readBar"></i></div></div><button id="modeMenu" hidden aria-label="選択モード">一文 ▾</button><button id="readerMore" class="icon quiet" aria-label="読解メニュー">⋯</button></div><nav id="modes" class="modebar" aria-label="選択モード"><button data-mode="sentence">一文</button><button data-mode="phrase">フレーズ</button><button data-mode="word">単語</button><div class="ink-tools" role="group" aria-label="手書き">
 <button data-ink="pen" aria-label="鉛筆" title="鉛筆" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15 16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M4 15l5 5"/></svg></button>
 <button data-ink="eraser" aria-label="消しゴム" title="消しゴム" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l-4-4a2 2 0 0 1 0-3l10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H7zM7 9l8 8M12 20h9"/></svg></button>
 </div></nav><button id="exerciseBtn" hidden>原文</button><button id="readerSettings" hidden>設定</button></header><div id="readerBody" class="reader-body side"><div id="scroll" class="scroll" tabindex="0" aria-label="英文本文"><article id="article" class="article"></article></div><button id="reopen" class="reopen" hidden>和訳を表示</button><aside id="panel" class="panel" aria-label="和訳パネル" hidden><div id="grip" class="panel-grip" role="separator" aria-label="パネルの大きさ調整" tabindex="0"></div><div class="panel-toolbar"><div class="panel-tabs" id="tabs"><button data-tab="natural">和訳</button><button data-tab="literal">直訳</button><button data-tab="grammar">構文</button></div><div class="panel-nav"><span id="position" hidden></span><button id="prev" aria-label="前の文">‹</button><button id="next" aria-label="次の文">›</button><button id="closePanel" aria-label="和訳パネルを閉じる">×</button></div></div><div id="panelContent" class="panel-content"></div><div class="panel-bottom"><button id="copyDirect">英文コピー</button><button id="askBtn" hidden>質問文を作成</button><button id="panelMore" aria-label="その他の操作">⋯</button><button id="copyBtn" hidden>範囲</button><button id="bookmarkBtn" hidden>保存・メモ</button></div></aside></div></main>
 <dialog id="modal"><div class="dialog-head"><h2 id="modalTitle"></h2><button id="modalClose" class="quiet icon" aria-label="閉じる">✕</button></div><div id="modalBody" class="dialog-body"></div></dialog><div id="toast" class="toast" role="status" hidden></div>
-<script src="./vocabulary.js"></script>
+<script src="./vocabulary.js?v=cards1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), root=document.documentElement, storeKey='margin.reader.v1';
@@ -301,26 +301,20 @@ function askDialog(){const f=current();if(!f)return;persist();const i=indexById.
 function bookmarkDialog(){const f=current();if(!f)return;let p=progress(),old=p.bookmarks.find(b=>b.sid===f.s.id&&b.kind===active.kind&&b.item===active.item);const note=E('textarea');note.value=old?.note||'';note.placeholder='分からなかった点や気づいたこと';const difficult=check('苦手・要復習',old?old.difficult:true),understood=check('理解済み',old?.understood||false);const fields=[E('p','selected-en',selectedText()),field('メモ',note),difficult.el,understood.el,btn('保存',()=>{let b=old||{id:uid(),sid:f.s.id,kind:active.kind,item:active.item,created:Date.now()};Object.assign(b,{note:note.value,understood:understood.i.checked,difficult:difficult.i.checked});if(!old)p.bookmarks.push(b);persist();closeDialog();renderPanel();notify('復習リストに保存しました')},'primary')];if(old)fields.push(btn('ブックマークを削除',()=>{if(!confirm('このブックマークを削除しますか？'))return;p.bookmarks=p.bookmarks.filter(b=>b!==old);persist();closeDialog();renderPanel()},'danger'));dialog('ブックマーク・メモ',...fields)}
 function showReview(lessonId=''){const sel=E('select');append(sel,E('option','','全教材'));sel.firstChild.value='';for(const l of state.lessons){let o=E('option','',l.title);o.value=l.id;sel.append(o)}sel.value=lessonId;const filter=E('select');for(const [v,t] of [['all','すべて'],['difficult','苦手・未理解'],['unread','未理解'],['done','理解済み']]){let o=E('option','',t);o.value=v;filter.append(o)}const list=E('div','stack');function draw(){list.replaceChildren();for(const l of state.lessons){if(sel.value&&sel.value!==l.id)continue;const p=progress(l);for(const b of p.bookmarks){if(filter.value==='difficult'&&(!b.difficult||b.understood)||filter.value==='unread'&&b.understood||filter.value==='done'&&!b.understood)continue;const f=l.paragraphs.flatMap(p=>p.sentences).find(s=>s.id===b.sid);if(!f)continue;const it=b.item?collection(f,b.kind).find(x=>x.id===b.item):null,box=E('div','review-item');const done=check('理解済み',b.understood);done.i.onchange=()=>{b.understood=done.i.checked;save();draw()};const note=E('textarea');note.rows=2;note.style.minHeight='60px';note.value=b.note;note.placeholder='メモ';const diff=check('苦手',b.difficult);diff.i.onchange=()=>{b.difficult=diff.i.checked;save();draw()};append(box,E('p','small muted',l.title+' · '+(b.difficult?'要復習':'ブックマーク')),E('p','selected-en',it?.text||f.text),E('p','small muted',it?.translation||it?.meaning||f.translation||'和訳未収録'),done.el,diff.el,note,append(E('div','row'),btn('メモ保存',()=>{b.note=note.value;save();notify('メモを保存しました')}),btn('本文へ ›',()=>openLesson(l.id,{sid:b.sid,kind:b.kind,item:b.item}),'primary'),btn('削除',()=>{if(confirm('削除しますか？')){p.bookmarks=p.bookmarks.filter(x=>x!==b);save();draw()}},'danger')));list.append(box)}}if(!list.children.length)list.append(E('div','empty','該当するブックマークはありません。'))}sel.onchange=draw;filter.onchange=draw;draw();dialog('ブックマーク・復習',field('教材',sel),field('絞り込み',filter),list)}
 function changeSettings(fn){if(lesson)layoutChange(()=>{fn();applySettings();renderArticle();if(panelOpen)renderPanel()},{ensure:panelOpen});else{fn();applySettings();save()}}
-function settingsDialog(){const s=state.settings;const theme=E('select');for(const [v,t] of [['light','ライト'],['dark','ダーク'],['system','端末に合わせる']]){let o=E('option','',t);o.value=v;theme.append(o)}theme.value=s.theme;theme.onchange=()=>changeSettings(()=>s.theme=theme.value);function slider(label,key,min,max,step,unit){const r=E('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=s[key];const output=E('span','small muted',r.value+unit);r.oninput=()=>{output.textContent=r.value+unit;changeSettings(()=>s[key]=+r.value)};return append(E('label'),append(E('div','row between'),E('span','',label),output),r)}const layout=E('select');for(const [v,t] of [['side','PCでは右側 / スマホでは下'],['bottom','常に下側']]){let o=E('option','',t);o.value=v;layout.append(o)}layout.value=s.layout;layout.onchange=()=>changeSettings(()=>s.layout=layout.value);const ans=check('補完箇所を下線で表示する',s.answers);ans.i.onchange=()=>changeSettings(()=>s.answers=ans.i.checked);const file=E('input');file.type='file';file.accept='.json,application/json';const status=E('div','error');file.onchange=async()=>{if(!file.files[0])return;try{const data=normalizeBackup(JSON.parse(await file.files[0].text()));if(!confirm('現在の教材・単語・進捗・設定をバックアップの内容で置き換えますか？'))return;if(lesson)home();state=data;save();applySettings();closeDialog();renderHome();notify('バックアップを復元しました')}catch(e){status.textContent='復元できません：'+e.message}};dialog('設定',btn(account?accountButton.textContent:"ログイン",accountDialog),field('外観',theme),slider('英文の文字サイズ','font',15,36,1,' px'),slider('行間','leading',1.3,2.5,.05,''),slider('和訳パネルの大きさ','panel',25,68,1,'%'),field('和訳パネルの位置',layout),ans.el,E('p','field-note','進捗率は、タップして確認した文の数 ÷ 全文数です。スクロールしただけの文は確認済みになりません。'),E('div','divider'),btn('全教材・進捗のバックアップ',()=>{persist();download('margin-backup.json',state)}),field('バックアップから復元',file),status,E('p','field-note',account?"ログイン中のアカウントに保存します。":'保存先はブラウザ内です。履歴削除や別の端末・URLではデータが引き継がれない場合があります。'),...(storageError?[E('p','error','保存エラー：'+storageError)]:[]))}
+function settingsDialog(){const s=state.settings;const theme=E('select');for(const [v,t] of [['light','ライト'],['dark','ダーク'],['system','端末に合わせる']]){let o=E('option','',t);o.value=v;theme.append(o)}theme.value=s.theme;theme.onchange=()=>changeSettings(()=>s.theme=theme.value);function slider(label,key,min,max,step,unit){const r=E('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=s[key];const output=E('span','small muted',r.value+unit);r.oninput=()=>{output.textContent=r.value+unit;changeSettings(()=>s[key]=+r.value)};return append(E('label'),append(E('div','row between'),E('span','',label),output),r)}const layout=E('select');for(const [v,t] of [['side','PCでは右側 / スマホでは下'],['bottom','常に下側']]){let o=E('option','',t);o.value=v;layout.append(o)}layout.value=s.layout;layout.onchange=()=>changeSettings(()=>s.layout=layout.value);const ans=check('補完箇所を下線で表示する',s.answers);ans.i.onchange=()=>changeSettings(()=>s.answers=ans.i.checked);const file=E('input');file.type='file';file.accept='.json,application/json';const status=E('div','error');file.onchange=async()=>{if(!file.files[0])return;try{const data=normalizeBackup(JSON.parse(await file.files[0].text()));if(!confirm('現在の教材・単語・進捗・設定をバックアップの内容で置き換えますか？'))return;if(lesson)home();state=data;save();applySettings();closeDialog();renderHome();notify('バックアップを復元しました')}catch(e){status.textContent='復元できません：'+e.message}};dialog('設定',btn(account?accountButton.textContent:"ログイン",accountDialog),vocabularyAI.settings(),field('外観',theme),slider('英文の文字サイズ','font',15,36,1,' px'),slider('行間','leading',1.3,2.5,.05,''),slider('和訳パネルの大きさ','panel',25,68,1,'%'),field('和訳パネルの位置',layout),ans.el,E('p','field-note','進捗率は、タップして確認した文の数 ÷ 全文数です。スクロールしただけの文は確認済みになりません。'),E('div','divider'),btn('全教材・進捗のバックアップ',()=>{persist();download('margin-backup.json',state)}),field('バックアップから復元',file),status,E('p','field-note',account?"ログイン中のアカウントに保存します。":'保存先はブラウザ内です。履歴削除や別の端末・URLではデータが引き継がれない場合があります。'),...(storageError?[E('p','error','保存エラー：'+storageError)]:[]))}
 function exerciseDialog(){const orig=check('正答反映前の問題文を表示',original),answers=check('正答反映済み英文の補完箇所を表示',showAnswers),trans=check('問題文モードでも和訳を表示する',allowTranslation);dialog('問題演習・表示切り替え',orig.el,answers.el,trans.el,E('p','field-note','正答を確認するには「問題文を表示」をオフにします。原文モードでは、文字位置が異なるため一文単位で選択します。'),btn('適用',()=>{layoutChange(()=>{original=orig.i.checked;showAnswers=answers.i.checked;allowTranslation=trans.i.checked;if(original){mode='sentence';if(active)active={sid:active.sid,kind:'sentence',item:''}}if(original&&!allowTranslation)setPanel(false);renderArticle();if(panelOpen)renderPanel()},{ensure:panelOpen});closeDialog()},'primary'))}
 
-function normalizeWords(entries){
-  return arr(entries).filter(w=>obj(w)&&txt(w.text).trim()&&txt(w.sentence)).map(w=>({
-    text:w.text, sentence:w.sentence, title:txt(w.title), meaning:txt(w.meaning),
-    pos:txt(w.pos), lemma:txt(w.lemma), translation:txt(w.translation)
-  }))
-}
+function normalizeWords(entries){return vocabularyAI.normalize(entries)}
 function wordButton(s,w){
-  const exists=state.vocabulary.some(v=>v.sentence===s.text&&v.text===w.text&&v.meaning===txt(w.meaning))
+  const exists=vocabularyAI.duplicate(w.text)
   const b=btn(exists?'登録済み':'＋ 単語に追加',()=>{
     const entry={text:w.text,sentence:s.text,title:lesson.title,meaning:txt(w.meaning),
       pos:w.pos,lemma:w.lemma,translation:s.translation}
-    state.vocabulary.unshift(entry)
-    if(!save()){state.vocabulary.shift();return}
+    if(!vocabularyAI.add(entry)&&!vocabularyAI.duplicate(w.text))return
     b.disabled=true
     b.textContent='登録済み'
     if($('modal').open)renderPanel()
-    else notify('「'+w.text+'」を単語一覧に追加しました')
+    else notify('「'+w.text+'」を単語帳に追加しました')
   })
   b.disabled=exists
   return b
@@ -351,40 +345,12 @@ function chooseWord(s){
       action.replaceChildren(E('p','selected-en',text),wordButton(s,s.words.find(w=>w.text===text)||{text}))
     }))
   })
-  dialog('単語・熟語を選んで追加',E('p','selected-en',s.text),E('p','small muted','熟語は最初と最後の単語をタップしてください。'),picker,action,list,btn('単語一覧を見る',showWords))
+  dialog('単語・熟語を選んで追加',E('p','selected-en',s.text),E('p','small muted','熟語は最初と最後の単語をタップしてください。'),picker,action,list,btn('単語帳を見る',showWords))
 }
-function showWords(){
-  const list=E('div','stack')
-  list.append(vocabularyAI.keyControl())
-  if(!state.vocabulary.length)list.append(E('p','muted','英文をタップし、「＋ 単語・熟語を選んで追加」から登録できます。'))
-  for(const w of state.vocabulary){
-    const card=E('article','detail-card stack')
-    const remove=btn('削除',()=>{
-      if(!confirm('「'+w.text+'」を単語一覧から削除しますか？'))return
-      const previous=state.vocabulary
-      state.vocabulary=previous.filter(v=>v!==w)
-      if(!save()){state.vocabulary=previous;return}
-      if(panelOpen)renderPanel()
-      showWords()
-    },'quiet')
-    card.classList.add('word-card')
-    const heading=E('h3','selected-en',w.text)
-    const row=append(E('div','row between'),heading,remove)
-    if(w.pos)heading.append(E('small','small muted','　'+w.pos))
-    const answer=E('details')
-    answer.append(E('summary','','本文と和訳'),E('div','selected-en',w.sentence))
-    if(w.translation)answer.append(E('p','example-ja',w.translation))
-    answer.append(E('div','small muted',w.title))
-    card.append(row)
-    if(w.meaning)card.append(E('div','word-meaning',w.meaning))
-    card.append(vocabularyAI.card(w,heading),answer)
-    list.append(card)
-  }
-  dialog('単語一覧（'+state.vocabulary.length+'）',list)
-}
+function showWords(){closeDialog();vocabularyAI.open()}
 function modeDialog(){const list=E('div','reader-mode-options');for(const [m,label] of [['sentence','一文'],['phrase','フレーズ'],['word','単語']]){const b=btn(label,()=>{closeDialog();switchMode(m)},mode===m?'on':'');b.disabled=original&&m!=='sentence';list.append(b)}dialog('選択モード',list)}
 function lessonInfo(){const details=[E('h3','details-title',lesson.title)];if(lessonMeta(lesson))details.push(E('p','lesson-meta',lessonMeta(lesson)));if(lesson.source)details.push(E('p','source-info muted',lesson.source));if(lesson.warnings.length)details.push(E('h3','','教材の注意事項'),E('div','warning',lesson.warnings.join('\n')));dialog('教材情報',...details)}
-function readerMenu(){dialog('読解メニュー',btn('単語一覧',showWords),btn('表示設定',settingsDialog),btn('正答・問題文の切り替え',exerciseDialog),btn('教材情報・注意事項',lessonInfo),btn('この教材の復習',()=>showReview(lesson.id)))}
+function readerMenu(){dialog('読解メニュー',btn('単語帳',showWords),btn('表示設定',settingsDialog),btn('正答・問題文の切り替え',exerciseDialog),btn('教材情報・注意事項',lessonInfo),btn('この教材の復習',()=>showReview(lesson.id)))}
 function panelMenu(){dialog('選択中の英文',E('p','selected-en',selectedText()),btn('コピー範囲を選ぶ',copyMenu),btn('質問文を作成（コピーのみ）',askDialog),btn('ブックマーク・メモ',bookmarkDialog),E('p','small muted',$('position').textContent))}
 $('modeMenu').onclick=modeDialog;$('readerMore').onclick=readerMenu;$('panelMore').onclick=panelMenu;
 $('homeSettings').onclick=settingsDialog;$('readerSettings').onclick=settingsDialog;$('importBtn').onclick=importDialog;$('wordsBtn').onclick=showWords;$('reviewBtn').onclick=()=>showReview();$('search').oninput=renderHome;$('backHome').onclick=home;$('exerciseBtn').onclick=exerciseDialog;for(const b of $('modes').querySelectorAll('button'))b.onclick=()=>{
