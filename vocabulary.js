@@ -126,6 +126,7 @@ const vocabularyAI = (() => {
   const css=`
   html:has(#deck[open]){overflow:hidden;overscroll-behavior:none}
   #deck{--green:#194f40;--paper:#fffdf4;--ink:#183d33;--line:#ced9ce;--muted:#546e62;color-scheme:light;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;margin:0;padding:0;overflow:hidden;color:var(--ink);background:transparent;font-size:14px}
+  #deck .quiz-confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
   #deck::backdrop{background:rgba(248,249,240,.71);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);animation:frost .25s both}
   #deck[open]{display:grid;place-items:center;animation:frost .25s both;padding:max(8px,env(safe-area-inset-top)) env(safe-area-inset-right) max(8px,env(safe-area-inset-bottom)) env(safe-area-inset-left)}
   #deck.closing,#deck.closing::backdrop{animation:thaw .25s both}
@@ -211,6 +212,8 @@ const vocabularyAI = (() => {
       document.head.append(E('style','',css))
       deck=E('dialog')
       deck.id='deck'
+      deck.onclose=clearRatingConfetti
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)clearRatingConfetti()})
       deck.setAttribute('aria-label','単語帳')
       document.body.append(deck)
       deck.oncancel=e=>{e.preventDefault();if(!locked)desk.hidden?finishForm():close()}
@@ -262,6 +265,7 @@ const vocabularyAI = (() => {
     cancelDrag()
     locked=true
     desk.inert=true
+    clearRatingConfetti()
     deck.className='closing'
     setTimeout(()=>{deck.close();locked=false},ms(250))
   }
@@ -431,6 +435,87 @@ const vocabularyAI = (() => {
     else render()
     pile.focus({preventScroll:true})
   }
+  function quizEffectsAllowed(){return deck?.open && ms(1)>0}
+  let confettiCanvas=null,confettiContext=null,confettiFrame=null,confettiParticles=[];
+  let confettiWidth=0,confettiHeight=0,confettiDpr=0;
+  function clearRatingConfetti(){
+   if(confettiFrame!==null)cancelAnimationFrame(confettiFrame);
+   confettiFrame=null;confettiParticles=[];
+   if(confettiCanvas)confettiCanvas.remove();
+   confettiCanvas=null;confettiContext=null;confettiWidth=0;confettiHeight=0;confettiDpr=0;
+  }
+  function makeConfettiParticle(kind,side,t){
+   const r=Math.random,full=kind==='finished'||kind==='perfect',gold=kind==='gold'||kind==='perfect';
+   const colors=gold?['#d5a94f','#b48a40','#e9c979','#fae8b7','#f9f5e9','#86bacc']:['#236b52','#47a189','#94c8a1','#bcdac9','#e6bf65','#65aab1'];
+   const inward=side===0?1:-1;
+   return {
+     start:t+r()*44,origin:side===0 ? .11+r()*.055 : .89-r()*.055,
+     drift:inward*(.10+r()*.46)+(r()-.5)*.16,
+     rise:.60+r()*.39,apex:.40+r()*.23,fall:.43+r()*.30,
+     wind:(r()-.5)*.095,wave:.012+r()*.025,
+     phase:r()*Math.PI*2,flutter:6+r()*8,flip:7+r()*12,
+     angle:r()*Math.PI*2,spin:(r()-.5)*9,
+     width:5+r()*7,height:10+r()*(full?12:8),
+     color:colors[Math.floor(r()*colors.length)],back:gold?'#e8d8ac':'#aed5bd'
+   };
+  }
+  function confettiPosition(p,now,w,h){
+   const t=(now-p.start)/1000;
+   if(t<0)return null;
+   const rising=t<=p.apex,d=Math.max(0,t-p.apex);
+   // Ballistic ascent with a continuous, drag-limited fall after the apex.
+   const riseProgress=1-Math.pow(Math.max(0,1-t/p.apex),2);
+   const fallDistance=p.fall*(d-(1-Math.exp(-5*d))/5);
+   const flutter=(Math.sin(p.phase+d*p.flutter)-Math.sin(p.phase))*(1-Math.exp(-5*d));
+   const x=(p.origin+p.drift*(1-Math.exp(-3.7*t))+p.wind*d+p.wave*flutter)*w;
+   const y=h+12-p.rise*h*riseProgress+fallDistance*h+(rising?0:flutter*3.5);
+   return {x,y,t,d};
+  }
+  function drawRatingConfetti(now){
+   confettiFrame=null;
+   if(!quizEffectsAllowed()||document.hidden||!confettiCanvas||!confettiContext){clearRatingConfetti();return}
+   const w=confettiCanvas.clientWidth,h=confettiCanvas.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2);
+   if(!w||!h){clearRatingConfetti();return}
+   const ctx=confettiContext;
+   if(w!==confettiWidth||h!==confettiHeight||dpr!==confettiDpr){
+     confettiWidth=w;confettiHeight=h;confettiDpr=dpr;
+     confettiCanvas.width=Math.round(w*dpr);confettiCanvas.height=Math.round(h*dpr);
+   }
+   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+   const alive=[];
+   for(const p of confettiParticles){
+     const pos=confettiPosition(p,now,w,h);
+     if(!pos){alive.push(p);continue}
+     const {x,y,t,d}=pos;
+     if(t>3.7||(d>0&&y>h+32))continue;
+     alive.push(p);
+     if(y>h+20||x<-35||x>w+35)continue;
+     // Changing projected width and color show each paper's front and back as it flips.
+     const turn=p.angle+p.spin*(1-Math.exp(-1.7*t))+.65*Math.sin(p.phase+d*5);
+     const flip=Math.cos(p.phase+t*p.flip);
+     const squeeze=.16+.84*Math.abs(flip);
+     ctx.save();ctx.translate(x,y);ctx.rotate(turn);ctx.scale(squeeze,1);
+     ctx.fillStyle=flip>=0?p.color:p.back;
+     ctx.fillRect(-p.width/2,-p.height/2,p.width,p.height);
+     ctx.restore();
+   }
+   confettiParticles=alive;
+   if(alive.length)confettiFrame=requestAnimationFrame(drawRatingConfetti);else clearRatingConfetti();
+  }
+  function ratingConfetti(kind){
+   if(!quizEffectsAllowed()||document.hidden)return;
+   if(!confettiCanvas){
+     const canvas=document.createElement('canvas');canvas.className='quiz-confetti';canvas.setAttribute('aria-hidden','true');
+     const context=canvas.getContext('2d');if(!context)return;
+     confettiCanvas=canvas;confettiContext=context;deck.appendChild(canvas);
+   }
+   const count=kind==='finished'||kind==='perfect'?96:60,now=performance.now();
+   for(let j=0;j<count;j++)confettiParticles.push(makeConfettiParticle(kind,j%2,now));
+   // A rapid run can overlap bursts, but cannot produce an unbounded number of particles.
+   if(confettiParticles.length>240)confettiParticles.splice(0,confettiParticles.length-240);
+   if(confettiFrame===null)confettiFrame=requestAnimationFrame(drawRatingConfetti);
+  }
+  
   async function grade(known){
     if(locked||!current()||drag)return
     lock()
@@ -438,6 +523,7 @@ const vocabularyAI = (() => {
     w.status=known?'known':'review'
     if(!save()){w.status=old;unlock();return flash('保存できませんでした')}
     haptic()
+    if(known)ratingConfetti(old==='review'?'gold':'yes')
     const node=pile.querySelector('.motion'),dir=known?-1:1
     const out='perspective(900px) translateY('+dir*115+'dvh) rotate('+dir*8+'deg) rotateX('+dir*-10+'deg)'
     pile.children[1].animate([{transform:'none'}],{duration:ms(240),fill:'forwards'})
@@ -447,7 +533,7 @@ const vocabularyAI = (() => {
     if(index>=order.length)index=0
     back=false;page=-1
     unlock()
-    pile.querySelector('.motion')?.animate([{opacity:.65,transform:'translateY(4px)'},{opacity:1,transform:'none'}],ms(130))
+    pile.querySelector('.motion')?.animate([{transform:'translateY(4px)'},{transform:'none'}],ms(130))
   }
   async function shuffle(){
     if(locked||drag||order.length<2)return
