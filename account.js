@@ -84,6 +84,7 @@ async function logout() {
   if (pending && !confirm('未同期の変更を破棄してログアウトしますか？')) return
   document.body.inert = true
   try {
+    leaving = true
     const {error} = await client.auth.signOut({scope:'local'})
     if (error) throw error
     sessionStorage.removeItem(pendingKey())
@@ -91,6 +92,7 @@ async function logout() {
     pending = null
     location.reload()
   } catch {
+    leaving = false
     document.body.inert = false
     notify('ログアウトできません。接続を確認してください。')
   }
@@ -121,7 +123,7 @@ function accountDialog() {
       } else message.textContent = '確認メールが届いたらリンクを開いてログインしてください。'
     }
     password.onkeydown = e => { if (e.key === 'Enter') submit(false) }
-    const login = dialog('ログイン', E('p','','ゲストのデータは自動では移行されません。ログイン後に取り込めます。'),
+    const login = dialog('ログイン', E('p','','このブラウザではログイン状態を維持します。共有端末では使用後にログアウトしてください。ゲストのデータは自動では移行されません。ログイン後に取り込めます。'),
       field('メールアドレス',email),field('パスワード',password),message,
       btn('ログイン',()=>submit(false),'primary'),btn('新規登録',()=>submit(true)))
     if (googleEnabled) login.append(btn('Google でログイン', async () => {
@@ -172,7 +174,14 @@ async function startReader() {
     syncLabel('接続中…')
     try {
       const {createClient} = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm')
-      client = createClient(projectUrl,publishableKey,{auth:{storage:sessionStorage}})
+      client = createClient(projectUrl,publishableKey,{auth:{storage:localStorage,persistSession:true,autoRefreshToken:true}})
+      client.auth.onAuthStateChange((event,session)=>{
+        if (account && !leaving && (event==='SIGNED_OUT' || (session && session.user.id!==account.id))) {
+          document.body.inert = true
+          leaving = true
+          location.reload()
+        }
+      })
       const {data,error} = await client.auth.getSession()
       if (error) throw error
       if (data.session) {

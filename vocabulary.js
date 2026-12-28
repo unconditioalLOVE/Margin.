@@ -14,7 +14,7 @@ const vocabularyAI = (() => {
   }
 
   async function lookup(input){
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',{
       method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':key},
       signal:AbortSignal.timeout(30000),
       body:JSON.stringify({
@@ -27,7 +27,7 @@ const vocabularyAI = (() => {
       key=''
       throw Error('APIキーと利用権限を確認してください。')
     }
-    if(response.status===429)throw Error('利用上限に達しました。時間をおいてください。')
+    if(response.status===429)throw Error('利用上限に達しました。無料枠の回復後に再試行してください。')
     if(!response.ok)throw Error('Geminiに接続できませんでした。')
     const data=JSON.parse((await response.json()).candidates[0].content.parts[0].text)
     const valid=x=>typeof x==='string' && x.trim()
@@ -58,17 +58,25 @@ const vocabularyAI = (() => {
         field.autocomplete='off'
         field.placeholder='Gemini APIキー'
         field.setAttribute('aria-label',field.placeholder)
-        const link=E('a','','APIキーを取得 ↗')
+        const link=E('a','','APIキーとプランを確認 ↗')
         link.href='https://aistudio.google.com/apikey'
         link.target='_blank'
         link.rel='noreferrer'
+        const check=E('input')
+        check.type='checkbox'
+        check.style.width='auto'
+        const consent=E('label','small')
+        consent.append(check,' AI Studioでこのキーのプランが無料（Free Tier）であることを確認しました')
         const start=btn('生成する',()=>{
+          if(!check.checked)return check.focus()
           if(!field.value.trim())return field.focus()
           key=field.value.trim()
           result.replaceChildren()
           button.click()
         })
-        result.append(E('div','small','単語と品詞だけをGoogle Geminiに送ります。キーは再読み込みで消えます。API利用料が発生する場合があります。'),link,field,start)
+        start.disabled=true
+        check.onchange=()=>{start.disabled=!check.checked}
+        result.append(E('div','small','単語と品詞だけをGoogle Geminiに送ります。キーは再読み込みで消えます。有料プランのキーは課金されるため使わないでください。'),link,field,consent,start)
         button.textContent='閉じる'
         field.focus()
         return
