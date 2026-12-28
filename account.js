@@ -1,8 +1,8 @@
 let leaving = false
 // Supabase Free の Project URL と Publishable key のみを設定
 const googleEnabled = false
-const projectUrl = ''
-const publishableKey = ''
+const projectUrl = 'https://jtubcmxnncbkxeavmjkl.supabase.co'
+const publishableKey = 'sb_publishable_2ydgcUQhAItIgh5VFEEB3w_aw3XhpRY'
 
 let client, account, pending, saving, conflict = false
 let lastSnapshot, revision = null
