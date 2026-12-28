@@ -1,5 +1,22 @@
 const vocabularyAI = (() => {
-  let key = ''
+  let temporaryKey = ''
+  const keyName=()=> 'margin.gemini.key.'+(account?.id||'guest')
+  function readKey(){
+    try{return temporaryKey||localStorage.getItem(keyName())||''}
+    catch{return temporaryKey}
+  }
+  function keyControl(){
+    const remove=btn('APIキーを削除',()=>{
+      if(!confirm('このブラウザからGemini APIキーを削除しますか？'))return
+      temporaryKey=''
+      try{localStorage.removeItem(keyName())}
+      catch{alert('保存済みキーを削除できません。ブラウザのサイトデータ設定を確認してください。');return}
+      showWords()
+    },'quiet small')
+    remove.id='forgetGemini'
+    remove.hidden=!readKey()
+    return remove
+  }
   const cache = new Map()
   const string = {type:'STRING'}
   const schema = {
@@ -13,7 +30,7 @@ const vocabularyAI = (() => {
     }
   }
 
-  async function lookup(input){
+  async function lookup(input,key){
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',{
       method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':key},
       signal:AbortSignal.timeout(30000),
@@ -24,7 +41,12 @@ const vocabularyAI = (() => {
       })
     })
     if([400,401,403].includes(response.status)){
-      key=''
+      const detail=await response.json().catch(()=>null)
+      if((response.status===401||detail?.error?.details?.some(d=>d.reason==='API_KEY_INVALID'))&&readKey()===key){
+        temporaryKey=''
+        try{localStorage.removeItem(keyName())}catch{}
+        if($('forgetGemini'))$('forgetGemini').hidden=true
+      }
       throw Error('APIキーと利用権限を確認してください。')
     }
     if(response.status===429)throw Error('利用上限に達しました。無料枠の回復後に再試行してください。')
@@ -38,7 +60,7 @@ const vocabularyAI = (() => {
     return data
   }
 
-  return (word,heading)=>{
+  function card(word,heading){
     const input=JSON.stringify({word:word.text,pos:word.pos||''})
     const box=E('div','stack')
     const result=E('div','stack')
@@ -52,7 +74,7 @@ const vocabularyAI = (() => {
         return
       }
       button.setAttribute('aria-expanded','true')
-      if(!key&&!cache.has(input)){
+      if(!readKey()&&!cache.has(input)){
         const field=E('input')
         field.type='password'
         field.autocomplete='off'
@@ -67,16 +89,27 @@ const vocabularyAI = (() => {
         check.style.width='auto'
         const consent=E('label','small')
         consent.append(check,' AI Studioでこのキーのプランが無料（Free Tier）であることを確認しました')
+        const remember=check.cloneNode()
+        remember.checked=true
+        const saveLabel=E('label','small')
+        saveLabel.append(remember,' このブラウザにキーを保存する（共有端末ではオフ）')
         const start=btn('生成する',()=>{
           if(!check.checked)return check.focus()
           if(!field.value.trim())return field.focus()
-          key=field.value.trim()
+          temporaryKey=field.value.trim()
+          if(remember.checked){
+            try{
+              localStorage.setItem(keyName(),temporaryKey)
+              temporaryKey=''
+            }catch{alert('保存できないため、今回のみ使用します。')}
+          }
+          $('forgetGemini').hidden=false
           result.replaceChildren()
           button.click()
         })
         start.disabled=true
         check.onchange=()=>{start.disabled=!check.checked}
-        result.append(E('div','small','単語と品詞だけをGoogle Geminiに送ります。キーは再読み込みで消えます。有料プランのキーは課金されるため使わないでください。'),link,field,consent,start)
+        result.append(E('div','small','単語と品詞だけをGoogle Geminiに送ります。有料プランのキーは課金されるため使わないでください。'),link,field,consent,saveLabel,start)
         button.textContent='閉じる'
         field.focus()
         return
@@ -84,13 +117,13 @@ const vocabularyAI = (() => {
       button.disabled=true
       button.textContent='生成中…'
       try{
-        const data=cache.get(input)||await lookup(input)
+        const data=cache.get(input)||await lookup(input,readKey())
         heading.textContent=data.lemma
         if(word.pos)heading.append(E("small","small muted","　"+word.pos))
         if(data.lemma!==word.text)result.append(E('div','small muted','登録時の形　'+word.text))
         data.senses.forEach((s,i)=>{
           const item=E('div','sense')
-          item.append(E('strong','',(i+1)+'．'+s.meaning),E('div','selected-en',s.example),E('div','small',s.translation))
+          item.append(E('strong','',(i+1)+'．'+s.meaning),E('div','selected-en',s.example),E('div','example-ja',s.translation))
           result.append(item)
         })
         result.append(E('div','small muted','Gemini 生成'))
@@ -104,4 +137,5 @@ const vocabularyAI = (() => {
     box.append(button,result)
     return box
   }
+  return {card,keyControl}
 })()

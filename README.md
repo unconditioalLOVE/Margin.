@@ -16,4 +16,4 @@
 
 ## 単語一覧のAI機能
 
-[Google AI Studio](https://aistudio.google.com/apikey) で課金を有効にしていない Free Tier プロジェクトのキーを使用してください。アプリから契約状況は判定できません。Gemini 3.1 Flash-Lite を使い、上限時は処理を停止します。キーと生成結果は再読み込みで消えます。
+[Google AI Studio](https://aistudio.google.com/apikey) で課金を有効にしていない Free Tier プロジェクトのキーを使用してください。アプリから契約状況は判定できません。Gemini 3.1 Flash-Lite を使い、上限時は処理を停止します。APIキーは既定でブラウザの localStorage にアカウント別（ゲストは共通）で保存され、ログアウト後も残ります。共有端末では保存をオフにしてください。保存したキーは単語一覧の「APIキーを削除」で消せます。生成結果は再読み込みで消えます。
