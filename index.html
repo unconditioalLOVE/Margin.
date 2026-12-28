@@ -30,12 +30,21 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manip
 .lesson-meta{overflow-wrap:anywhere;font-size:12px;color:var(--muted)}
 @media(min-width:850px){.reader-header .modebar{max-width:480px}.reader-body.side .panel{border-left-color:var(--translation-line)}}
 @media(max-height:500px) and (max-width:849px){.reader-header #backHome,.reader-header #readerMore{min-height:32px}.reader-header .modebar button{min-height:29px}}
+.word-card.stack{gap:6px;white-space:normal}
+.word-card h3{margin:0;font: bold 21px Georgia,serif}
+.word-card .stack{gap:6px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.word-card .stack:empty{display:none}
+.word-card .stack>button,.word-card a{color:var(--accent)}
+.word-card summary{cursor:pointer;padding:9px 0;font-size:14px}
+.word-card .sense{padding:10px 0;border-top:1px solid var(--line);line-height:1.65}
+.word-card .sense .selected-en{margin:4px 0}
 </style>
 </head>
 <body>
 <main id="home" class="home"><div class="home-inner"><header class="home-head"><div><div class="brand">Margin.</div><div class="eyebrow">ENGLISH READING</div></div><div class="row"><button id="account" class="quiet">ログイン</button><button id="homeSettings" class="quiet" aria-label="設定">設定</button></div></header><section class="hero"><h1>英文を、読み進める。</h1><p class="muted">分からない一文だけを、必要なときに。</p></section><section id="resume" class="resume" hidden></section><div class="actions"><button id="importBtn" class="primary">＋ 教材を読み込む</button><button id="wordsBtn">単語</button><button id="reviewBtn">ブックマーク・復習</button></div><section class="stack"><div class="row between"><h2>教材一覧</h2><span id="count" class="muted small"></span></div><input id="search" type="search" placeholder="教材名・出典で検索" aria-label="教材検索"><div id="library" class="stack"></div></section><p class="small muted">教材・単語・学習履歴はこのブラウザに保存されます。設定からバックアップできます。</p></div></main>
 <main id="reader" class="reader" hidden><header class="reader-header"><div class="row"><button id="backHome" class="icon quiet" aria-label="ホームに戻る">‹</button><div class="grow"><div id="readerTitle" class="reader-title"></div><div id="readerProgress" class="small muted"></div><div class="progress"><i id="readBar"></i></div></div><button id="modeMenu" hidden aria-label="選択モード">一文 ▾</button><button id="readerMore" class="icon quiet" aria-label="読解メニュー">⋯</button></div><nav id="modes" class="modebar" aria-label="選択モード"><button data-mode="sentence">一文</button><button data-mode="phrase">フレーズ</button><button data-mode="word">単語</button><button data-mode="structure">文構造</button></nav><button id="exerciseBtn" hidden>原文</button><button id="readerSettings" hidden>設定</button></header><div id="readerBody" class="reader-body side"><div id="scroll" class="scroll" tabindex="0" aria-label="英文本文"><article id="article" class="article"></article></div><button id="reopen" class="reopen" hidden>和訳を表示</button><aside id="panel" class="panel" aria-label="和訳パネル" hidden><div id="grip" class="panel-grip" role="separator" aria-label="パネルの大きさ調整" tabindex="0"></div><div class="panel-toolbar"><div class="panel-tabs" id="tabs"><button data-tab="natural">和訳</button><button data-tab="literal">直訳</button><button data-tab="grammar">構文</button></div><div class="panel-nav"><span id="position" hidden></span><button id="prev" aria-label="前の文">‹</button><button id="next" aria-label="次の文">›</button><button id="closePanel" aria-label="和訳パネルを閉じる">×</button></div></div><div id="panelContent" class="panel-content"></div><div class="panel-bottom"><button id="copyDirect">英文コピー</button><button id="askBtn" hidden>質問文を作成</button><button id="panelMore" aria-label="その他の操作">⋯</button><button id="copyBtn" hidden>範囲</button><button id="bookmarkBtn" hidden>保存・メモ</button></div></aside></div></main>
 <dialog id="modal"><div class="dialog-head"><h2 id="modalTitle"></h2><button id="modalClose" class="quiet icon" aria-label="閉じる">✕</button></div><div id="modalBody" class="dialog-body"></div></dialog><div id="toast" class="toast" role="status" hidden></div>
+<script src="./vocabulary.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), root=document.documentElement, storeKey='margin.reader.v1';
@@ -161,13 +170,16 @@ function showWords(){
       if(panelOpen)renderPanel()
       showWords()
     },'quiet')
-    card.append(append(E('div','row between'),E('h3','selected-en',w.text),remove),
-      E('div','small muted',[w.lemma,w.pos].filter(Boolean).join(' / ')),
-      E('div','selected-en',w.sentence))
+    card.classList.add('word-card')
+    const heading=E('h3','selected-en',w.text)
+    const row=append(E('div','row between'),heading,remove)
+    if(w.pos)heading.append(E('small','small muted','　'+w.pos))
     const answer=E('details')
-    answer.append(E('summary','','意味・和訳を見る'),E('p','',w.meaning||'意味未収録'))
+    answer.append(E('summary','','本文・意味・和訳'),E('div','selected-en',w.sentence),
+      E('p','',[w.lemma,w.pos,w.meaning].filter(Boolean).join(' / ')))
     if(w.translation)answer.append(E('p','',w.translation))
-    card.append(answer,E('div','small muted',w.title))
+    answer.append(E('div','small muted',w.title))
+    card.append(row,vocabularyAI(w,heading),answer)
     list.append(card)
   }
   dialog('単語一覧（'+state.vocabulary.length+'）',list)
