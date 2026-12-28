@@ -6,7 +6,7 @@ const vocabularyAI = (() => {
   const cleanSense = s => Object.fromEntries(['pos','meaning','usage','example','translation','target'].map(k=>[k,txt(s[k]).trim()]))
   function normalize(entries){
     return arr(entries).filter(w=>obj(w)&&fold(w.text)).map(w=>({
-      text:w.text, lemma:txt(w.lemma), pos:txt(w.pos), meaning:txt(w.meaning),
+      text:w.text, ipa:cleanIPA(w.ipa), lemma:txt(w.lemma), pos:txt(w.pos), meaning:txt(w.meaning),
       sentence:txt(w.sentence), title:txt(w.title), translation:txt(w.translation),
       forms:arr(w.forms).filter(t=>typeof t==='string'),
       senses:arr(w.senses).filter(obj).map(cleanSense),
@@ -58,9 +58,10 @@ const vocabularyAI = (() => {
     box.append(label,append(E('div','stack'),E('p','small','新規・既存の英語と品詞、補完が必要な語義や例文をGoogleに送信します。無料枠を確認してください。キーは端末ごとに設定します。'),link,input,remember.el,append(E('div','row'),set,remove),status))
     return box
   }
+  const cleanIPA=value=>txt(value).trim().replace(/^\/|\/$/g,'').trim()
   const string={type:'STRING'}
-  const schema={type:'OBJECT',required:['lemma','senses'],properties:{
-    lemma:string,senses:{type:'ARRAY',items:{type:'OBJECT',
+  const schema={type:'OBJECT',required:['lemma','ipa','senses'],properties:{
+    lemma:string,ipa:string,senses:{type:'ARRAY',items:{type:'OBJECT',
       required:['pos','meaning','example','translation','target'],
       properties:{pos:string,meaning:string,usage:string,example:string,translation:string,target:string}}}
   }}
@@ -69,18 +70,20 @@ const vocabularyAI = (() => {
   const incomplete=s=>!s.example||!s.translation
   const needsExamples=w=>!w.senses.length||w.senses.some(incomplete)
   const needsBase=w=>!w.baseChecked&&(!w.lemma||fold(w.lemma)===fold(w.text)||adjective(w.pos||w.senses[0]?.pos))
-  const needsWork=w=>needsExamples(w)||needsBase(w)
+  const needsWork=w=>needsExamples(w)||needsBase(w)||!w.ipa
   async function lookup(w,key){
     const pos=w.pos||w.senses[0]?.pos||''
     const missing=w.senses.filter(incomplete).map(({meaning,example,translation})=>({meaning,example,translation}))
     const baseOnly=!needsExamples(w)
-    const prompt=baseOnly?'英和辞典としてlemmaだけを返す。'+instruction.split('補完対象')[0]:instruction
-    const responseSchema=baseOnly?{type:'OBJECT',required:['lemma'],properties:{lemma:string}}:schema
+    const fixed=w.baseChecked&&w.lemma?w.lemma:adjective(pos)?w.text:''
+    const prompt=(baseOnly?instruction.split('補完対象')[0]:instruction)+
+      '指定のheadwordがあればそのままlemmaとする。ipaには入力の活用形ではなくlemma全体の標準的な米国英語の国際音声記号を強勢付きで1通りだけ返す。品詞を考慮し、スラッシュや説明は含めない。'
+    const responseSchema=baseOnly?{type:'OBJECT',required:['lemma','ipa'],properties:{lemma:string,ipa:string}}:schema
     const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
       signal:AbortSignal.timeout(30000),
       body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},
-        contents:[{parts:[{text:JSON.stringify({word:w.text,pos,missing})}]}],
+        contents:[{parts:[{text:JSON.stringify({word:w.text,headword:fixed,pos,missing})}]}],
         generationConfig:{responseMimeType:'application/json',responseSchema}})
     })
     if(!r.ok)throw r.status
@@ -90,12 +93,13 @@ const vocabularyAI = (() => {
     if(w.baseChecked&&w.lemma)lemma=w.lemma
     else if(adjective(pos||senses[0]?.pos))lemma=w.text
     if(!lemma||(/\s/.test(w.text.trim())&&!/\s/.test(lemma)))throw 422
-    if(baseOnly)return {lemma}
+    const ipa=(lemma===(w.lemma||w.text)&&w.ipa)||cleanIPA(data.ipa)
+    if(baseOnly)return {lemma,ipa}
     if(!senses.length||(missing.length&&senses.length!==missing.length)||
       senses.some(s=>!s.pos||!s.meaning||!s.example||!s.translation||!s.target||!s.example.toLowerCase().includes(s.target.toLowerCase())))throw 422
-    if(!missing.length)return {lemma,senses}
+    if(!missing.length)return {lemma,ipa,senses}
     let i=0
-    return {lemma,senses:w.senses.map(s=>{
+    return {lemma,ipa,senses:w.senses.map(s=>{
       if(!incomplete(s))return s
       const fill=senses[i++]
       return {...s,pos:s.pos||fill.pos,example:s.example||fill.example,
@@ -120,8 +124,7 @@ const vocabularyAI = (() => {
       try{
         if(paused||!state.vocabulary.includes(w)||!readKey()||!needsWork(w))return
         const before=w.senses
-        const data=!needsExamples(w)&&adjective(w.pos||before[0]?.pos)
-          ?{lemma:w.text}:await lookup(w,readKey())
+        const data=await lookup(w,readKey())
         if(!state.vocabulary.includes(w)||before!==w.senses)return
         // Merge only new entries. Legacy cards may have distinct notes or senses.
         const other=w.pending&&duplicate(data.lemma,w)
@@ -129,6 +132,7 @@ const vocabularyAI = (() => {
           other.forms=[...new Set([...forms(other),...forms(w)])]
           if(w.status)other.status=w.status
           if(!other.sentence&&w.sentence)Object.assign(other,{sentence:w.sentence,title:w.title,translation:w.translation})
+          if(!other.ipa)other.ipa=data.ipa
           if(!other.senses.length)Object.assign(other,data,{pending:false,baseChecked:true})
           state.vocabulary.splice(state.vocabulary.indexOf(w),1)
         }else{
@@ -201,6 +205,8 @@ const vocabularyAI = (() => {
   #deck .reverse .folio{overflow:hidden;white-space:nowrap;letter-spacing:.05em}
   #deck .folio:after{content:"";height:1px;background:#dce1d4;flex:1}
   #deck .copy{display:flex;justify-content:center;flex-direction:column;gap:.45em;overflow-wrap:anywhere;line-height:1.42;min-height:0}
+  #deck .term:has(.ipa){gap:7px}
+  #deck .ipa{color:#68766e;font:400 clamp(13px,3.5vw,15px)/1.3 Arial, sans-serif;letter-spacing:.015em}
   #deck .term{font:600 clamp(27px,9vw,46px)/1.15 Georgia,serif;text-align:center;letter-spacing:-.025em;color:#123f32}
   #deck .foot{text-align:center;color:#62796d;font-size:11px;letter-spacing:.05em}
   #deck .definition{font-weight:600}
@@ -454,6 +460,7 @@ const vocabularyAI = (() => {
     }
     const front=append(E('div','face'),E('div','folio','MARGIN.   /   '+String(index+1).padStart(2,'0')+'  ·  '+order.length),
       E('div','copy term',w.lemma||w.text),E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'))
+    if(w.ipa)front.querySelector('.term').append(E('span','ipa','/'+w.ipa+'/'))
     const flip=append(E('div','turn'+(back?' flipped':'')),front,E('div','face reverse'))
     const next=order[(index+1)%order.length]
     const preview=E('div','sheet')
@@ -463,7 +470,7 @@ const vocabularyAI = (() => {
     if(meter)pile.append(meter)
     paintBack()
     if(needsWork(w)){
-      if(busy.has(w))tools.append(needsExamples(w)?'例文を取得中…':'原形を確認中…')
+      if(busy.has(w))tools.append(needsExamples(w)?'例文を取得中…':needsBase(w)?'原形を確認中…':'発音を取得中…')
       else if(!readKey())tools.append(btn('設定でAPIキーを登録',()=>{deck.close();settingsDialog();const box=$('modalBody').querySelector('details');box.open=true;box.scrollIntoView()}))
       else tools.append(E('span','',errors.get(w)||''),btn(w.pending||errors.has(w)?'再試行':'語義を取得',()=>generate(w)))
     }
@@ -684,6 +691,9 @@ const vocabularyAI = (() => {
     const form=E('form','editor')
     const input=E('input')
     input.placeholder='例　take advantage of'
+    const phonetic=E('input')
+    phonetic.value=w?.ipa||''
+    phonetic.spellcheck=false
     input.value=w?.lemma||w?.text||''
     input.autocapitalize='off'
     input.required=true
@@ -704,6 +714,7 @@ const vocabularyAI = (() => {
     }
     form.append(line(E('strong','',w?'カードを編集':'カードを追加'),icon('×','戻る',finishForm)),field('英単語・熟語・慣用表現',input))
     if(w){
+      form.append(field('発音記号（米国英語・IPA）',phonetic))
       if(w.lemma&&w.lemma!==w.text)form.append(E('div','small','登録時の表記　'+w.text))
       if(w.sentence)form.append(append(E('details'),E('summary','','登録元の英文'),E('p','',w.sentence),E('p','',w.translation)))
       for(const s of w.senses.length?w.senses:[w])senseRow(s===w?{pos:w.pos,meaning:w.meaning}:s)
@@ -730,9 +741,11 @@ const vocabularyAI = (() => {
         const senses=fields.map(row=>cleanSense(Object.fromEntries(Object.entries(row).map(([k,el])=>[k,el.value]))))
         if(!senses.length||senses.some(s=>!s.meaning))return flash('意味を入力してください')
         const old={...w}
-        Object.assign(w,{baseChecked:w.baseChecked||text!==(w.lemma||w.text),lemma:text,senses,meaning:senses[0].meaning,pos:senses[0].pos,pending:false})
+        const ipa=text!==(w.lemma||w.text)&&phonetic.value===w.ipa?'':cleanIPA(phonetic.value)
+        Object.assign(w,{ipa,baseChecked:w.baseChecked||text!==(w.lemma||w.text),lemma:text,senses,meaning:senses[0].meaning,pos:senses[0].pos,pending:false})
         if(!save()){Object.assign(w,old);return flash('保存できませんでした')}
         page=-1;dirty=true;finishForm()
+        if(!ipa)generate(w)
       }else{
         if(!add({text}))return flash('保存できませんでした')
         finishForm()
