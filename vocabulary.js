@@ -1,8 +1,23 @@
 const vocabularyAI = (() => {
   const fold = s => txt(s).normalize('NFKC').replace(/’/g,"'").trim().replace(/\s+/g,' ').toLowerCase()
   const forms = w => [w.text,w.lemma,...arr(w.forms)].filter(Boolean)
-  const matches = (w,q) => forms(w).some(t=>fold(t)===fold(q))
-  const duplicate = (text,except) => state.vocabulary.find(w=>w!==except&&matches(w,text))
+  // Duplicate registration is based on explicitly registered spellings, not a guessed lemma.
+  const registeredForms=w=>[w.text,...arr(w.forms)].filter(Boolean)
+  const posAliases=[
+    ['auxiliary',/助動詞|\baux(?:iliary)?\b/i],['adjective',/形容詞|\badj(?:ective)?\b|^形$/i],['adverb',/副詞|\badv(?:erb)?\b|^副$/i],
+    ['pronoun',/代名詞|\bpron(?:oun)?\b|^代$/i],['noun',/名詞|\bnoun\b|^n\.?$|^名$/i],['verb',/動詞|\bverb\b|^v\.?$|^動$/i],
+    ['preposition',/前置詞|\bprep(?:osition)?\b|^前$/i],['conjunction',/接続詞|\bconj(?:unction)?\b|^接$/i],
+    ['determiner',/限定詞|冠詞|\bdet(?:erminer)?\b|\barticle\b/i],['interjection',/間投詞|感嘆詞|\binterj(?:ection)?\b/i],['phrase',/熟語|慣用|成句|\bphrase\b|\bidiom\b/i]
+  ];
+  function posKeys(w){
+    const supplied=txt(w?.pos).trim(),values=supplied?[supplied]:arr(w?.senses).map(s=>txt(s.pos));
+    return new Set(values.flatMap(value=>String(value).split(/[、，,/;；・|＋+]/)).map(p=>p.trim()).filter(Boolean).map(p=>posAliases.find(([,pattern])=>pattern.test(p))?.[0]||fold(p)));
+  }
+  function compatiblePOS(a,b){const x=posKeys(a),y=posKeys(b);return !x.size||!y.size||[...x].some(p=>y.has(p))}
+  const duplicate=(entry,except)=>{
+    const candidate=typeof entry==='string'?{text:entry}:entry||{},key=fold(candidate.text);
+    return key?state.vocabulary.find(w=>w!==except&&registeredForms(w).some(t=>fold(t)===key)&&compatiblePOS(w,candidate)):undefined;
+  }
   const cleanSense = s => Object.fromEntries(['pos','meaning','usage','example','translation','target'].map(k=>[k,txt(s[k]).trim()]))
   function normalize(entries){
     return arr(entries).filter(w=>obj(w)&&fold(w.text)).map(w=>({
@@ -126,20 +141,8 @@ const vocabularyAI = (() => {
         const before=w.senses
         const data=await lookup(w,readKey())
         if(!state.vocabulary.includes(w)||before!==w.senses)return
-        // Merge only new entries. Legacy cards may have distinct notes or senses.
-        const other=w.pending&&duplicate(data.lemma,w)
-        if(other){
-          other.forms=[...new Set([...forms(other),...forms(w)])]
-          if(w.status)other.status=w.status
-          if(w.pinned)other.pinned=true
-          if(!other.sentence&&w.sentence)Object.assign(other,{sentence:w.sentence,title:w.title,lessonId:w.lessonId,translation:w.translation})
-          if(!other.ipa)other.ipa=data.ipa
-          if(!other.senses.length)Object.assign(other,data,{pending:false,baseChecked:true})
-          state.vocabulary.splice(state.vocabulary.indexOf(w),1)
-        }else{
-          if(w.lemma&&w.lemma!==data.lemma&&!w.forms.includes(w.lemma))w.forms.push(w.lemma)
-          Object.assign(w,data,{pending:false,baseChecked:true})
-        }
+        // Keep every distinct registered form / part of speech as its own card. AI headword suggestions never merge cards.
+        Object.assign(w,data,{pending:false,baseChecked:true})
         if(!save())flash('保存できません。空き容量を確認してください')
       }catch(code){
         if([400,401,403,429].includes(code))paused=true
@@ -152,16 +155,8 @@ const vocabularyAI = (() => {
   }
   function add(entry){
     const w=normalize([{...entry,pending:true}])[0]
-    if(!w||duplicate(w.text))return false
+    if(!w||duplicate(w))return false
     if(adjective(w.pos))w.lemma=w.text
-    const known=w.lemma&&duplicate(w.lemma)
-    if(known){
-      const before=known.forms,priorPin=known.pinned
-      known.forms=[...new Set([...before,w.text])];if(w.pinned)known.pinned=true
-      if(!save()){known.forms=before;known.pinned=priorPin;return false}
-      generate(known)
-      return true
-    }
     state.vocabulary.unshift(w)
     if(!save()){state.vocabulary.shift();return false}
     generate(w)
@@ -206,7 +201,8 @@ const vocabularyAI = (() => {
   #deck .pin-hole[aria-pressed=true]::before,#deck .pin-hole.pinned::before{background:#202420;border-color:#202420;box-shadow:inset 0 2px 3px #0006,0 1px 0 #fff8}
   #deck button.pin-hole:focus{outline:none}
   #deck.keyboard-nav button.pin-hole:focus-visible{outline:2px solid #548767;outline-offset:0}
-  #deck .pin-hole.is-preview{pointer-events:none}
+  #deck .pin-hole.is-preview{visibility:hidden;pointer-events:none}
+  #deck .turn.flipped>.face:not(.reverse) .pin-hole,#deck .turn:not(.flipped)>.reverse .pin-hole{visibility:hidden;pointer-events:none}
   #deck .face .folio,#deck .preview-sheet .folio{padding-right:18px}
   #deck .sheet{transform:translate(2px,6px) rotate(.65deg) scale(.991);background:#faf7e9}
   #deck .sheet{padding:6%;overflow:hidden}
@@ -303,11 +299,19 @@ const vocabularyAI = (() => {
   `
   let deck,desk,pile,query,scope,shuffleButton,tools,rates,message,toastTimer,viewButton,overview,studyLine
   let order=[],index=0,review=false,pinnedOnly=false,back=false,page=-1,locked=false,drag=null,dirty=false,gridMode=false
-  let gridCards=new Map(),lastRating=null,undoButton,detailCard=null,detailPane=null
+  let gridCards=new Map(),ratingHistory=[],undoButton,detailCard=null,detailPane=null
   const current=()=>order[index]
-  function canUndo(){return !cycling&&!!lastRating&&state.vocabulary.includes(lastRating.word)&&lastRating.word.status===lastRating.newStatus}
+  function previousRating(){
+    while(ratingHistory.length){
+      const action=ratingHistory[ratingHistory.length-1],w=action.word;
+      if(state.vocabulary.includes(w)&&w.status===action.newStatus&&(!pinnedOnly||w.pinned)&&(!review||action.oldStatus==='review')&&matchesQuery(w))return action;
+      ratingHistory.pop();
+    }
+    return null;
+  }
+  function canUndo(){return !cycling&&!!previousRating()}
   function syncUndo(){if(!undoButton)return;undoButton.hidden=cycling;undoButton.disabled=!canUndo()}
-  function clearUndo(){lastRating=null;syncUndo()}
+  function clearUndo(){ratingHistory.length=0;syncUndo()}
   const ms=n=>matchMedia('(prefers-reduced-motion: reduce)').matches?0:n
   const haptic=()=>navigator.vibrate?.(9)
   const line=(...items)=>append(E('div','line'),...items)
@@ -360,7 +364,6 @@ const vocabularyAI = (() => {
   function toggleCycle(){
     if(cycling)return stopCycle()
     if(locked||!current())return
-    clearUndo()
     cycling=true
     syncCycle()
     back=false;page=-1
@@ -387,7 +390,7 @@ const vocabularyAI = (() => {
         if(fn){e.preventDefault();fn()}
       }
     }
-    order=[];index=0;review=false;pinnedOnly=false;locked=false;dirty=false;gridMode=false;back=false;page=-1;lastRating=null;detailCard=null;detailPane=null
+    order=[];index=0;review=false;pinnedOnly=false;locked=false;dirty=false;gridMode=false;back=false;page=-1;ratingHistory=[];detailCard=null;detailPane=null
     deck.className=''
     desk=E('div','desk')
     query=E('input')
@@ -457,7 +460,7 @@ const vocabularyAI = (() => {
   }
   function setView(on,selected=null){
     if(locked||drag||desk.hidden)return
-    stopCycle();cancelDrag();clearUndo()
+    stopCycle();cancelDrag()
     gridMode=on
     if(!on&&selected&&!eligible(selected)){review=false;pinnedOnly=false}
     syncView()
@@ -493,7 +496,7 @@ const vocabularyAI = (() => {
     if(locked||!state.vocabulary.includes(w))return;
     const before=!!w.pinned;w.pinned=!before;
     if(!save()){w.pinned=before;flash('保存できませんでした');return}
-    if(pinnedOnly&&!w.pinned&&lastRating?.word===w)clearUndo();
+    if(pinnedOnly&&!w.pinned){ratingHistory=ratingHistory.filter(action=>action.word!==w);syncUndo()}
     if(detailCard===w){dirty=true;renderOverviewCard()}
     else if(gridMode)renderGrid(false)
     else {const next=pinnedOnly&&!w.pinned?order.slice(index+1).concat(order.slice(0,index)).find(eligible):current();rebuild(true,next);pile.focus({preventScroll:true})}
@@ -541,7 +544,7 @@ const vocabularyAI = (() => {
   function overviewOrder(){const words=state.vocabulary.filter(eligible);if(detailCard&&!words.includes(detailCard)&&state.vocabulary.includes(detailCard))words.push(detailCard);return overviewGroups(words).flatMap(g=>g.words)}
   function openOverviewCard(w){
     if(locked||drag||!gridMode||!state.vocabulary.includes(w))return;
-    stopCycle();clearUndo();detailCard=w;desk.hidden=true;renderOverviewCard();detailPane.querySelector('button')?.focus({preventScroll:true});
+    stopCycle();detailCard=w;desk.hidden=true;renderOverviewCard();detailPane.querySelector('button')?.focus({preventScroll:true});
   }
   function moveOverviewCard(delta){
     if(!detailCard||!detailPane||detailPane.hidden)return;
@@ -583,7 +586,7 @@ const vocabularyAI = (() => {
   }
   function rebuild(keep=false,selected=null){
     cancelDrag()
-    if(!keep||lastRating&&!state.vocabulary.includes(lastRating.word))clearUndo()
+    if(!keep)clearUndo();else ratingHistory=ratingHistory.filter(action=>state.vocabulary.includes(action.word))
     if(gridMode){renderGrid(!keep);return}
     const old=current(),pool=state.vocabulary.filter(eligible)
     if(keep){
@@ -835,11 +838,11 @@ const vocabularyAI = (() => {
   
   function undoRating(){
     if(locked||drag||!canUndo())return;
-    const action=lastRating,w=action.word;
+    const action=previousRating(),w=action.word;
     w.status=action.oldStatus;
     if(!save()){w.status=action.newStatus;flash('保存できませんでした');return}
     if(!order.includes(w)&&eligible(w))order.splice(Math.min(action.index,order.length),0,w);
-    index=Math.max(0,order.indexOf(w));back=false;page=-1;lastRating=null;clearRatingConfetti();haptic();render();pile.focus({preventScroll:true});
+    index=Math.max(0,order.indexOf(w));back=false;page=-1;ratingHistory.pop();clearRatingConfetti();haptic();render();pile.focus({preventScroll:true});
     flash('直前の判定を取り消しました');
   }
   function cardTurn(y,angle,depth=0,x=0,scale=1){return 'perspective(900px) translate3d('+x+'px,'+y+'px,0) rotateZ('+angle+'deg) rotateX('+depth+'deg) scale('+scale+')'}
@@ -867,7 +870,7 @@ const vocabularyAI = (() => {
       const w=current(),old=w.status
       w.status=known?'known':'review'
       if(!save()){w.status=old;unlock();return flash('保存できませんでした')}
-      lastRating=cycling?null:{word:w,oldStatus:old,newStatus:w.status,index};
+      ratingHistory.push({word:w,oldStatus:old,newStatus:w.status,index});
       haptic()
       if(known)ratingConfetti(old==='review'?'gold':'yes')
     }
@@ -910,13 +913,14 @@ const vocabularyAI = (() => {
   }
   function edit(w){
     if(locked||drag)return
-    stopCycle();clearUndo()
+    stopCycle()
     if(detailPane)detailPane.hidden=true;
     desk.hidden=true
     const form=E('form','editor')
     const input=E('input')
     input.placeholder='例　take advantage of'
-    const phonetic=E('input')
+    const phonetic=E('input'),newPos=E('input')
+    newPos.placeholder='例：名詞、形容詞'
     phonetic.value=w?.ipa||''
     phonetic.spellcheck=false
     input.value=w?.lemma||w?.text||''
@@ -944,7 +948,7 @@ const vocabularyAI = (() => {
       if(w.sentence)form.append(append(E('details'),E('summary','','登録元の英文'),E('p','',w.sentence),E('p','',w.translation)))
       for(const s of w.senses.length?w.senses:[w])senseRow(s===w?{pos:w.pos,meaning:w.meaning}:s)
       form.append(rows,btn('＋ 語義を追加',()=>senseRow({})))
-    }else form.append(E('div','small',readKey()?'登録後、Geminiが語義と例文を取得します。':'英語を先に保存します。設定でGemini APIキーを登録すると取得を開始します。'))
+    }else form.append(field('品詞（任意）',newPos),E('div','small',readKey()?'登録後、Geminiが語義と例文を取得します。':'英語を先に保存します。設定でGemini APIキーを登録すると取得を開始します。'))
     const ok=E('button','solid',w?'変更を保存':'追加')
     ok.type='submit'
     form.append(ok)
@@ -960,11 +964,11 @@ const vocabularyAI = (() => {
       e.preventDefault()
       const text=input.value.trim().replace(/\s+/g,' ')
       if(!/[A-Za-z]/.test(text))return flash('英語を入力してください')
-      if(duplicate(text,w))return flash('すでに登録されています')
       if(w){
         if(!state.vocabulary.includes(w)){finishForm();return flash('同じ見出し語に統合しました')}
         const senses=fields.map(row=>cleanSense(Object.fromEntries(Object.entries(row).map(([k,el])=>[k,el.value]))))
         if(!senses.length||senses.some(s=>!s.meaning))return flash('意味を入力してください')
+        if(duplicate({text:w.text,pos:senses[0].pos,senses},w))return flash('既に登録済みです')
         const old={...w}
         const ipa=text!==(w.lemma||w.text)&&phonetic.value===w.ipa?'':cleanIPA(phonetic.value)
         Object.assign(w,{ipa,baseChecked:w.baseChecked||text!==(w.lemma||w.text),lemma:text,senses,meaning:senses[0].meaning,pos:senses[0].pos,pending:false})
@@ -972,8 +976,10 @@ const vocabularyAI = (() => {
         page=-1;dirty=true;finishForm()
         if(!ipa)generate(w)
       }else{
-        if(!add({text}))return flash('保存できませんでした')
-        const added=duplicate(text)
+        const candidate={text,pos:newPos.value.trim()};
+        if(duplicate(candidate))return flash('既に登録済みです')
+        if(!add(candidate))return flash('保存できませんでした')
+        const added=duplicate(candidate)
         query.value='';review=false;pinnedOnly=false
         finishForm()
         if(gridMode)renderGrid(false,added)

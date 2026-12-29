@@ -110,7 +110,7 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manip
 <button id="inkVisibility" aria-label="ラクガキを非表示" title="ラクガキを非表示" aria-pressed="false"><svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M9 6.5c1-.3 2-.5 3-.5 6.5 0 10 6 10 6a21 21 0 0 1-4 4.2M6.4 7.5C3.6 9.2 2 12 2 12s3.5 6 10 6c1.5 0 2.8-.3 4-.9"/></svg></button>
 </div></nav><button id="exerciseBtn" hidden>原文</button><button id="readerSettings" hidden>設定</button></header><div id="readerBody" class="reader-body side"><div id="scroll" class="scroll" tabindex="0" aria-label="英文本文"><article id="article" class="article"></article></div><button id="reopen" class="reopen" hidden>和訳を表示</button><aside id="panel" class="panel" aria-label="和訳パネル" hidden><div id="grip" class="panel-grip" role="separator" aria-label="パネルの大きさ調整" tabindex="0"></div><div class="panel-toolbar"><div class="panel-tabs" id="tabs"><button data-tab="natural">和訳</button><button data-tab="literal">直訳</button><button data-tab="grammar">構文</button></div><div class="panel-nav"><span id="position" hidden></span><button id="prev" aria-label="前の文">‹</button><button id="next" aria-label="次の文">›</button><button id="closePanel" aria-label="和訳パネルを閉じる">×</button></div></div><div id="panelContent" class="panel-content"></div><div class="panel-bottom"><button id="copyDirect">コピー</button><button id="addWordDirect">＋ 単語</button><button id="bookmarkBtn" aria-label="ブックマークに保存">保存</button><button id="askBtn" hidden>質問文を作成</button><button id="panelMore" aria-label="その他の操作">⋯</button><button id="copyBtn" hidden>範囲</button></div></aside></div></main>
 <dialog id="modal"><div class="dialog-head"><h2 id="modalTitle"></h2><button id="modalClose" class="quiet icon" aria-label="閉じる">✕</button></div><div id="modalBody" class="dialog-body"></div></dialog><div id="toast" class="toast" role="status" hidden></div>
-<script src="./vocabulary.js?v=pin-hole4"></script>
+<script src="./vocabulary.js?v=undo-duplicates6"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), root=document.documentElement, storeKey='margin.reader.v1';
@@ -458,8 +458,9 @@ function updateStudyActions(s,it){
   bookmark.classList.toggle('saved',!!mark)
   bookmark.setAttribute('aria-label',mark?'保存済みのブックマーク・メモを編集':'ブックマークに保存')
   add.hidden=original
-  add.textContent=mode==='word'&&it&&!isRegistered(it)?'＋ 単語':'＋ 単語・熟語'
-  add.setAttribute('aria-label','単語・熟語を単語帳に追加')
+  const word=it&&(mode==='word'?it:s.words.find(w=>w.start===it.start&&w.end===it.end)||it),registered=!!(word&&(mode==='word'||mode==='phrase')&&isRegistered(word));
+  add.textContent=registered?'✓ 登録済み':mode==='word'&&it?'＋ 単語':'＋ 単語・熟語'
+  add.setAttribute('aria-label',registered?'既に登録済みです。別の語句を選択できます':'単語・熟語を単語帳に追加')
 }
 function quickBookmark(){
   const f=current();if(!f)return
@@ -474,14 +475,15 @@ function vocabularyEntry(s,w){
     pos:w.pos,lemma:w.lemma,translation:s.translation}
 }
 function isRegistered(w){
-  return !!vocabularyAI.duplicate(w.text)
+  return !!vocabularyAI.duplicate(w)
 }
 function addWordDirect(){
   const f=current();if(!f||original)return
   const it=itemFor(f.s)
-  if(mode==='word'&&it&&!isRegistered(it)){
+  if(mode==='word'&&it){
+    if(isRegistered(it)){notify('既に登録済みです');chooseWord(f.s,it);return}
     if(vocabularyAI.add(vocabularyEntry(f.s,it))){updateStudyActions(f.s,it);notify('「'+it.text+'」を単語帳に追加しました')}
-    else notify('単語を保存できませんでした')
+    else notify(isRegistered(it)?'既に登録済みです':'単語を保存できませんでした')
   }else chooseWord(f.s,it)
 }
 function chooseWord(s,initial=null){
@@ -493,8 +495,9 @@ function chooseWord(s,initial=null){
   let first=-1,last=-1,startNew=false,selected=null,pos=0
   const cells=[]
   const add=btn('単語帳に追加',()=>{
-    if(!selected||isRegistered(selected))return
-    if(!vocabularyAI.add(vocabularyEntry(s,selected))){status.textContent='保存できませんでした';return}
+    if(!selected)return
+    if(isRegistered(selected)){status.textContent='既に登録済みです';return}
+    if(!vocabularyAI.add(vocabularyEntry(s,selected))){status.textContent=isRegistered(selected)?'既に登録済みです':'保存できませんでした';return}
     startNew=true;refresh();status.textContent='追加しました。続けて選べます。'
     if(panelOpen)updateStudyActions(s,itemFor(s))
   },'primary')
@@ -511,7 +514,7 @@ function chooseWord(s,initial=null){
     meaning.textContent=selected?.meaning||selected?.translation||''
     meaning.hidden=!meaning.textContent
     const exists=selected&&isRegistered(selected)
-    add.disabled=!selected||!!exists;add.textContent=exists?'登録済み':'単語帳に追加'
+    add.disabled=!selected||!!exists;add.textContent=exists?'既に登録済みです':'単語帳に追加'
     reset.disabled=!selected
   }
   tokens.forEach((token,i)=>{
