@@ -193,6 +193,7 @@ const vocabularyAI = (() => {
   #deck .pile{position:relative;isolation:isolate;aspect-ratio:100/65;width:100%;margin:12px 0 18px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;outline-offset:9px}
   #deck .sheet,#deck .motion,#deck .turn,#deck .face{position:absolute;inset:0;border-radius:14px}
   #deck .sheet,#deck .face{background:var(--paper);border:1px solid #d5d8c9;box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c}
+  #deck .turn.review-card>.face,#deck .sheet.review-card{border:1.5px solid #202420}
   #deck .sheet{transform:translate(2px,6px) rotate(.65deg) scale(.991);background:#faf7e9}
   #deck .sheet{padding:6%;overflow:hidden}
   #deck .sheet .copy{height:100%}
@@ -229,6 +230,7 @@ const vocabularyAI = (() => {
   }
   #deck .rate{background:#ffffff96;border:1px solid #d2dcd2;flex:1}
   #deck .rate:last-child{color:#fff;background:var(--green)}
+  #deck .undo-rating{flex:0 0 auto;border:1px solid #c6d1c8;border-radius:9px;padding:4px 8px;white-space:nowrap}#deck .undo-rating:disabled{opacity:.38}
   #deck .empty{display:grid;place-content:center;text-align:center;padding:24px;gap:14px;height:100%;cursor:default;touch-action:auto}
   #deck .editor{width:min(92vw,480px);max-height:88dvh;overflow:auto;overscroll-behavior:contain;border-radius:17px;background:#fffdf6;padding:18px;display:grid;gap:12px;box-shadow:0 12px 35px #19392618}
   #deck .editor label{display:grid;gap:3px;font-size:12px}
@@ -258,6 +260,18 @@ const vocabularyAI = (() => {
   #deck .overview-heading{font:600 13px/1.4 system-ui,sans-serif;color:#546e62;margin:4px 3px 8px;overflow-wrap:anywhere}
   #deck .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   #deck .overview-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:88px;padding:12px 10px;border:1px solid #d5d8cc;border-radius:11px;background:#fffdf7;box-shadow:0 2px 6px #233f3009;white-space:normal;text-align:center;overflow-wrap:anywhere}
+  #deck .overview-card.review-card{border:1.5px solid #202420}
+  #deck .inspection{width:min(94vw,620px);max-height:92dvh;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+  #deck .inspection-nav{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:5px;align-items:center}
+  #deck .inspection-arrow{padding:0;font-size:25px;line-height:1;min-height:44px;border-radius:8px}
+  #deck .inspection-card{border:1px solid #d5d8c9;border-radius:14px;background:var(--paper);box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c;max-height:72dvh;min-height:min(240px,52dvh);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;overflow-wrap:anywhere;padding:18px;display:grid;align-content:start;gap:14px}
+  #deck .inspection-card.review-card{border:1.5px solid #202420}
+  #deck .inspection-card .term{font-size:clamp(24px,7vw,38px)}
+  #deck .inspection-senses{display:grid;gap:12px;line-height:1.55}
+  #deck .inspection-sense+.inspection-sense{padding-top:9px;border-top:1px solid #dce1d4}
+  #deck .inspection-example{display:grid;gap:4px;margin-top:6px;font-size:13px}
+  #deck .inspection-card .example{font-size:17px}
+  #deck .inspection .line button{min-width:62px}
   #deck .overview-card:active{background:#e6eee4}
   #deck .overview-term{font:600 18px/1.23 Georgia,serif;color:#123f32;overflow-wrap:anywhere;max-width:100%}
   #deck .overview-meaning{font:400 12px/1.4 system-ui,sans-serif;color:#627568;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
@@ -270,8 +284,11 @@ const vocabularyAI = (() => {
   `
   let deck,desk,pile,query,scope,shuffleButton,tools,rates,message,toastTimer,viewButton,overview,studyLine
   let order=[],index=0,review=false,back=false,page=-1,locked=false,drag=null,dirty=false,gridMode=false
-  let gridCards=new Map()
+  let gridCards=new Map(),lastRating=null,undoButton,detailCard=null,detailPane=null
   const current=()=>order[index]
+  function canUndo(){return !cycling&&!!lastRating&&state.vocabulary.includes(lastRating.word)&&lastRating.word.status===lastRating.newStatus}
+  function syncUndo(){if(!undoButton)return;undoButton.hidden=cycling;undoButton.disabled=!canUndo()}
+  function clearUndo(){lastRating=null;syncUndo()}
   const ms=n=>matchMedia('(prefers-reduced-motion: reduce)').matches?0:n
   const haptic=()=>navigator.vibrate?.(9)
   const line=(...items)=>append(E('div','line'),...items)
@@ -298,6 +315,7 @@ const vocabularyAI = (() => {
     cycleButton.setAttribute('aria-pressed',String(cycling))
     cycleButton.textContent=cycling?'順繰り ON':'順繰り OFF'
     stopButton.hidden=!cycling
+    syncUndo()
   }
   function stopCycle(){
     cycling=false
@@ -323,6 +341,7 @@ const vocabularyAI = (() => {
   function toggleCycle(){
     if(cycling)return stopCycle()
     if(locked||!current())return
+    clearUndo()
     cycling=true
     syncCycle()
     back=false;page=-1
@@ -341,12 +360,13 @@ const vocabularyAI = (() => {
       deck.oncancel=e=>{e.preventDefault();if(!locked)backOrClose()}
       deck.onclick=e=>{if(e.target===deck&&!locked)backOrClose()}
       deck.onkeydown=e=>{
+        if(detailCard&&detailPane&&!detailPane.hidden&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();moveOverviewCard(e.key==='ArrowRight'?1:-1);return}
         if(locked||desk.hidden||gridMode||e.target!==pile)return
         const fn={ArrowUp:()=>grade(true),ArrowDown:()=>grade(false),ArrowLeft:()=>turnPage(1),ArrowRight:()=>turnPage(-1),Enter:tap,' ':tap,e:examples}[e.key]
         if(fn){e.preventDefault();fn()}
       }
     }
-    order=[];index=0;review=false;locked=false;dirty=false;gridMode=false;back=false;page=-1
+    order=[];index=0;review=false;locked=false;dirty=false;gridMode=false;back=false;page=-1;lastRating=null;detailCard=null;detailPane=null
     deck.className=''
     desk=E('div','desk')
     query=E('input')
@@ -364,6 +384,7 @@ const vocabularyAI = (() => {
     shuffleButton.setAttribute('aria-label','シャッフル')
     cycleButton=btn('',toggleCycle,'cycle')
     stopButton=btn('■ 停止',stopCycle,'stopCycle')
+    undoButton=btn('↶ 戻る',undoRating,'undo-rating');undoButton.setAttribute('aria-label','直前の判定を取り消して戻る')
     syncCycle()
     pile=E('div','pile')
     pile.tabIndex=0
@@ -380,7 +401,7 @@ const vocabularyAI = (() => {
     pile.onpointercancel=pile.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
     pile.oncontextmenu=e=>e.preventDefault()
     tools=E('div','tools')
-    rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),stopButton,btn('↑  覚えた',()=>grade(true),'rate'))
+    rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),undoButton,stopButton,btn('↑  覚えた',()=>grade(true),'rate'))
     studyLine=line(scope,append(E('div','playback'),cycleButton,shuffleButton))
     overview=E('div','card-overview');overview.hidden=true
     overview.setAttribute('aria-label','長文別の単語一覧')
@@ -397,14 +418,15 @@ const vocabularyAI = (() => {
     pile.focus({preventScroll:true})
   }
   function backOrClose(){
-    if(desk.hidden)finishForm()
+    if(deck.querySelector('.editor'))finishForm()
+    else if(detailCard)closeOverviewCard()
     else if(gridMode)setView(false)
     else close()
   }
   function syncView(){
     desk.classList.toggle('grid-view',gridMode)
     studyLine.hidden=pile.hidden=tools.hidden=gridMode
-    rates.hidden=gridMode||!current()
+    rates.hidden=gridMode||(!current()&&!canUndo())
     overview.hidden=!gridMode
     const label=gridMode?'カード学習に戻る':'一覧表示'
     viewButton.title=label;viewButton.setAttribute('aria-label',label)
@@ -414,7 +436,7 @@ const vocabularyAI = (() => {
   }
   function setView(on,selected=null){
     if(locked||drag||desk.hidden)return
-    stopCycle();cancelDrag()
+    stopCycle();cancelDrag();clearUndo()
     gridMode=on
     if(!on&&selected&&!eligible(selected))review=false
     syncView()
@@ -463,7 +485,7 @@ const vocabularyAI = (() => {
     }else for(const group of groups){
       const cards=E('div','overview-grid')
       for(const w of group.words){
-        const b=btn('',()=>setView(false,w),'overview-card')
+        const b=btn('',()=>openOverviewCard(w),'overview-card'+(w.status==='review'?' review-card':''))
         const meaning=w.meaning||w.senses[0]?.meaning
         b.append(E('span','overview-term',headword(w)))
         if(meaning)b.append(E('span','overview-meaning',meaning))
@@ -478,13 +500,52 @@ const vocabularyAI = (() => {
     }
     dirty=false
   }
+  function overviewOrder(){return overviewGroups(state.vocabulary.filter(matchesQuery)).flatMap(g=>g.words)}
+  function openOverviewCard(w){
+    if(locked||drag||!gridMode||!state.vocabulary.includes(w))return;
+    stopCycle();clearUndo();detailCard=w;desk.hidden=true;renderOverviewCard();detailPane.querySelector('button')?.focus({preventScroll:true});
+  }
+  function moveOverviewCard(delta){
+    if(!detailCard||!detailPane||detailPane.hidden)return;
+    const list=overviewOrder(),i=list.indexOf(detailCard),next=list[i+delta];
+    if(i<0||!next)return;detailCard=next;renderOverviewCard();
+    const direction=delta<0?'previous':'next',b=detailPane.querySelector('[data-direction='+direction+']');
+    if(b&&!b.disabled)b.focus({preventScroll:true});else detailPane.querySelector('button')?.focus({preventScroll:true});
+  }
+  function closeOverviewCard(){
+    const w=detailCard;detailPane?.remove();detailPane=null;detailCard=null;desk.hidden=false;
+    if(dirty)renderGrid(false);
+    (gridCards.get(w)||viewButton)?.focus({preventScroll:true});
+  }
+  function renderOverviewCard(){
+    const w=detailCard;if(!w||!state.vocabulary.includes(w))return closeOverviewCard();
+    if(!detailPane){detailPane=E('section','inspection');detailPane.setAttribute('aria-label','単語カードの詳細');deck.append(detailPane)}
+    const list=overviewOrder(),i=list.indexOf(w);
+    const prev=btn('‹',()=>moveOverviewCard(-1),'inspection-arrow'),next=btn('›',()=>moveOverviewCard(1),'inspection-arrow');
+    prev.setAttribute('aria-label','前のカード');prev.dataset.direction='previous';prev.disabled=i<=0;
+    next.setAttribute('aria-label','次のカード');next.dataset.direction='next';next.disabled=i<0||i>=list.length-1;
+    const close=btn('閉じる',closeOverviewCard),editBtn=btn('編集',()=>edit(w));
+    const term=E('div','copy term',headword(w));if(w.ipa)term.append(E('span','ipa','/'+w.ipa+'/'));
+    const senses=E('div','inspection-senses');
+    for(const s of w.senses.length?w.senses:[w]){
+      const sense=E('div','inspection-sense');
+      sense.append(append(E('div','definition'),E('span','part',s.pos||w.pos),s.meaning||'語義は未登録です'));
+      if(s.usage)sense.append(E('div','usage',s.usage));
+      if(s.example){const ex=E('div','inspection-example');ex.append(highlightExample(s,w));if(s.translation)ex.append(E('div','',s.translation));sense.append(ex)}
+      senses.append(sense);
+    }
+    const card=append(E('div','inspection-card'+(w.status==='review'?' review-card':'')),term,senses);
+    detailPane.replaceChildren(line(close,editBtn),append(E('div','inspection-nav'),prev,card,next));
+  }
   function changed(){
     if(!deck?.open)return
+    if(detailCard&&detailPane&&!detailPane.hidden){dirty=true;renderOverviewCard();return}
     if(locked||drag||desk.hidden){dirty=true;return}
     rebuild(true)
   }
   function rebuild(keep=false,selected=null){
     cancelDrag()
+    if(!keep||lastRating&&!state.vocabulary.includes(lastRating.word))clearUndo()
     if(gridMode){renderGrid(!keep);return}
     const old=current(),pool=state.vocabulary.filter(eligible)
     if(keep){
@@ -546,7 +607,8 @@ const vocabularyAI = (() => {
     shuffleButton.disabled=order.length<2
     pile.replaceChildren()
     tools.replaceChildren()
-    rates.hidden=!w
+    syncUndo();rates.hidden=!w&&!canUndo()
+    for(const b of rates.querySelectorAll('.rate'))b.disabled=!w
     if(!w){
       const empty=append(E('div','empty'),E('strong','',query.value?'一致するカードがありません':review?'復習するカードはありません':'最初のカードを作ろう'))
       if(!review&&!query.value)empty.append(btn('＋ 英語を入力',()=>edit(),'solid'))
@@ -556,9 +618,9 @@ const vocabularyAI = (() => {
     const front=append(E('div','face'),E('div','folio','MARGIN.   /   '+String(index+1).padStart(2,'0')+'  ·  '+order.length),
       E('div','copy term',w.lemma||w.text),E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'))
     if(w.ipa)front.querySelector('.term').append(E('span','ipa','/'+w.ipa+'/'))
-    const flip=append(E('div','turn'+(back?' flipped':'')),front,E('div','face reverse'))
+    const flip=append(E('div','turn'+(back?' flipped':'')+(w.status==='review'?' review-card':'')),front,E('div','face reverse'))
     const next=order[(index+1)%order.length]
-    const preview=E('div','sheet')
+    const preview=E('div','sheet'+(next!==w&&next.status==='review'?' review-card':''))
     preview.setAttribute('aria-hidden','true')
     if(next!==w)preview.append(E('div','copy term preview',next.lemma||next.text))
     pile.append(E('div','sheet far'),preview,append(E('div','motion'),flip))
@@ -731,6 +793,15 @@ const vocabularyAI = (() => {
    if(confettiFrame===null)confettiFrame=requestAnimationFrame(drawRatingConfetti);
   }
   
+  function undoRating(){
+    if(locked||drag||!canUndo())return;
+    const action=lastRating,w=action.word;
+    w.status=action.oldStatus;
+    if(!save()){w.status=action.newStatus;flash('保存できませんでした');return}
+    if(!order.includes(w)&&eligible(w))order.splice(Math.min(action.index,order.length),0,w);
+    index=Math.max(0,order.indexOf(w));back=false;page=-1;lastRating=null;clearRatingConfetti();haptic();render();pile.focus({preventScroll:true});
+    flash('直前の判定を取り消しました');
+  }
   function grade(known){return advance(known,false)}
   async function advance(known,automatic){
     if(locked||!current()||drag)return
@@ -739,6 +810,7 @@ const vocabularyAI = (() => {
       const w=current(),old=w.status
       w.status=known?'known':'review'
       if(!save()){w.status=old;unlock();return flash('保存できませんでした')}
+      lastRating=cycling?null:{word:w,oldStatus:old,newStatus:w.status,index};
       haptic()
       if(known)ratingConfetti(old==='review'?'gold':'yes')
     }
@@ -755,7 +827,7 @@ const vocabularyAI = (() => {
   }
   async function shuffle(){
     if(locked||drag||order.length<2)return
-    lock();haptic()
+    clearUndo();lock();haptic()
     const top=current()
     for(let i=order.length-1;i>0;i--){
       const j=Math.floor(Math.random()*(i+1))
@@ -774,6 +846,10 @@ const vocabularyAI = (() => {
 
   function finishForm(){
     deck.querySelector('.editor')?.remove()
+    if(detailCard){
+      if(!state.vocabulary.includes(detailCard)){closeOverviewCard();return}
+      detailPane.hidden=false;renderOverviewCard();detailPane.querySelector('button')?.focus({preventScroll:true});return;
+    }
     desk.hidden=false
     if(dirty)rebuild(true)
     fit()
@@ -781,7 +857,8 @@ const vocabularyAI = (() => {
   }
   function edit(w){
     if(locked||drag)return
-    stopCycle()
+    stopCycle();clearUndo()
+    if(detailPane)detailPane.hidden=true;
     desk.hidden=true
     const form=E('form','editor')
     const input=E('input')
