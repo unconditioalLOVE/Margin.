@@ -10,7 +10,7 @@ const vocabularyAI = (() => {
       sentence:txt(w.sentence), title:txt(w.title), lessonId:txt(w.lessonId), translation:txt(w.translation),
       forms:arr(w.forms).filter(t=>typeof t==='string'),
       senses:arr(w.senses).filter(obj).map(cleanSense),
-      status:['known','review'].includes(w.status)?w.status:'',
+      status:['known','review'].includes(w.status)?w.status:'', pinned:!!w.pinned,
       pending:!!w.pending, baseChecked:!!w.baseChecked
     }))
   }
@@ -131,6 +131,7 @@ const vocabularyAI = (() => {
         if(other){
           other.forms=[...new Set([...forms(other),...forms(w)])]
           if(w.status)other.status=w.status
+          if(w.pinned)other.pinned=true
           if(!other.sentence&&w.sentence)Object.assign(other,{sentence:w.sentence,title:w.title,lessonId:w.lessonId,translation:w.translation})
           if(!other.ipa)other.ipa=data.ipa
           if(!other.senses.length)Object.assign(other,data,{pending:false,baseChecked:true})
@@ -155,9 +156,9 @@ const vocabularyAI = (() => {
     if(adjective(w.pos))w.lemma=w.text
     const known=w.lemma&&duplicate(w.lemma)
     if(known){
-      const before=known.forms
-      known.forms=[...new Set([...before,w.text])]
-      if(!save()){known.forms=before;return false}
+      const before=known.forms,priorPin=known.pinned
+      known.forms=[...new Set([...before,w.text])];if(w.pinned)known.pinned=true
+      if(!save()){known.forms=before;known.pinned=priorPin;return false}
       generate(known)
       return true
     }
@@ -189,12 +190,24 @@ const vocabularyAI = (() => {
   #deck .iconBtn{width:40px;height:40px;padding:0;font-size:23px;border-radius:12px;font-weight:400}
   #deck .ranges{display:flex;gap:2px;background:#e3eae2;border-radius:12px;padding:3px}
   #deck .ranges button{min-height:32px}
+  #deck .study-line{flex-wrap:wrap;gap:5px}
+  #deck .study-line .ranges{flex:none}
+  #deck .study-line .playback{margin-left:auto}
   #deck .desk,#deck .desk *:not(input){-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}
-  #deck .pile{position:relative;isolation:isolate;aspect-ratio:100/65;width:100%;margin:12px 0 18px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;outline-offset:9px}
+  #deck .pile{position:relative;z-index:2;isolation:isolate;aspect-ratio:100/65;width:100%;margin:12px 0 18px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;outline-offset:4px}
+  #deck .pile:focus{outline:none}
+  #deck.keyboard-nav .pile:focus-visible{outline:2px solid #548767}
   #deck .sheet,#deck .motion,#deck .turn,#deck .face{position:absolute;inset:0;border-radius:14px}
   #deck .motion{transform-origin:88% 50%;will-change:transform}
   #deck .sheet,#deck .face{background:var(--paper);border:1px solid #d5d8c9;box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c}
   #deck .turn.review-card>.face,#deck .sheet.review-card{border:1.5px solid #202420}
+  #deck .pin-hole{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:50%;background:transparent;touch-action:manipulation;z-index:2}
+  #deck .pin-hole::before{content:'';width:11px;height:11px;box-sizing:border-box;border-radius:50%;background:#d5ddd2;border:1px solid #c4cfc3;box-shadow:inset 0 2px 3px #233f3040,0 1px 0 #fff8}
+  #deck .pin-hole[aria-pressed=true]::before,#deck .pin-hole.pinned::before{background:#202420;border-color:#202420;box-shadow:inset 0 2px 3px #0006,0 1px 0 #fff8}
+  #deck button.pin-hole:focus{outline:none}
+  #deck.keyboard-nav button.pin-hole:focus-visible{outline:2px solid #548767;outline-offset:0}
+  #deck .pin-hole.is-preview{pointer-events:none}
+  #deck .face .folio,#deck .preview-sheet .folio{padding-right:18px}
   #deck .sheet{transform:translate(2px,6px) rotate(.65deg) scale(.991);background:#faf7e9}
   #deck .sheet{padding:6%;overflow:hidden}
   #deck .sheet .copy{height:100%}
@@ -254,7 +267,7 @@ const vocabularyAI = (() => {
   #deck .pile{grid-column:2;grid-row:1/5;align-self:center}
   }
   /* Separate, scrollable card overview; the study controls stay out of this view. */
-  #deck .desk.grid-view{width:min(94vw,780px,100%);height:100%;max-height:850px;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);align-items:stretch;align-content:stretch;gap:9px}
+  #deck .desk.grid-view{width:min(94vw,780px,100%);height:100%;max-height:850px;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);align-items:stretch;align-content:stretch;gap:9px}
   #deck .view-toggle{display:grid;place-items:center;flex:none}
   #deck .view-toggle svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.7;fill:none}
   #deck .grid-view .line{min-width:0}
@@ -262,12 +275,15 @@ const vocabularyAI = (() => {
   #deck .overview-section{min-width:0}
   #deck .overview-heading{font:600 13px/1.4 system-ui,sans-serif;color:#546e62;margin:4px 3px 8px;overflow-wrap:anywhere}
   #deck .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  #deck .overview-cell{position:relative;display:grid;min-width:0}
+  #deck .overview-cell>.pin-hole{top:1px;right:1px;width:31px;height:31px;min-height:31px}
+  #deck .overview-cell>.pin-hole::before{width:9px;height:9px}
   #deck .overview-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:88px;padding:12px 10px;border:1px solid #d5d8cc;border-radius:11px;background:#fffdf7;box-shadow:0 2px 6px #233f3009;white-space:normal;text-align:center;overflow-wrap:anywhere}
   #deck .overview-card.review-card{border:1.5px solid #202420}
   #deck .inspection{width:min(94vw,620px);max-height:92dvh;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
   #deck .inspection-nav{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:5px;align-items:center}
   #deck .inspection-arrow{padding:0;font-size:25px;line-height:1;min-height:44px;border-radius:8px}
-  #deck .inspection-card{border:1px solid #d5d8c9;border-radius:14px;background:var(--paper);box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c;max-height:72dvh;min-height:min(240px,52dvh);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;overflow-wrap:anywhere;padding:18px;display:grid;align-content:start;gap:14px}
+   #deck .inspection-card{position:relative;border:1px solid #d5d8c9;border-radius:14px;background:var(--paper);box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c;max-height:72dvh;min-height:min(240px,52dvh);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;overflow-wrap:anywhere;padding:36px 18px 18px;display:grid;align-content:start;gap:14px}
   #deck .inspection-card.review-card{border:1.5px solid #202420}
   #deck .inspection-card .term{font-size:clamp(24px,7vw,38px)}
   #deck .inspection-senses{display:grid;gap:12px;line-height:1.55}
@@ -286,7 +302,7 @@ const vocabularyAI = (() => {
   @media(prefers-reduced-motion:reduce){#deck *,#deck[open],#deck::backdrop{transition:none!important;animation:none!important}}
   `
   let deck,desk,pile,query,scope,shuffleButton,tools,rates,message,toastTimer,viewButton,overview,studyLine
-  let order=[],index=0,review=false,back=false,page=-1,locked=false,drag=null,dirty=false,gridMode=false
+  let order=[],index=0,review=false,pinnedOnly=false,back=false,page=-1,locked=false,drag=null,dirty=false,gridMode=false
   let gridCards=new Map(),lastRating=null,undoButton,detailCard=null,detailPane=null
   const current=()=>order[index]
   function canUndo(){return !cycling&&!!lastRating&&state.vocabulary.includes(lastRating.word)&&lastRating.word.status===lastRating.newStatus}
@@ -362,14 +378,16 @@ const vocabularyAI = (() => {
       document.body.append(deck)
       deck.oncancel=e=>{e.preventDefault();if(!locked)backOrClose()}
       deck.onclick=e=>{if(e.target===deck&&!locked)backOrClose()}
+      deck.addEventListener('pointerdown',()=>deck.classList.remove('keyboard-nav'),true)
       deck.onkeydown=e=>{
+        if(e.key==='Tab'||e.key.startsWith('Arrow'))deck.classList.add('keyboard-nav')
         if(detailCard&&detailPane&&!detailPane.hidden&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();moveOverviewCard(e.key==='ArrowRight'?1:-1);return}
         if(locked||desk.hidden||gridMode||e.target!==pile)return
         const fn={ArrowUp:()=>grade(true),ArrowDown:()=>grade(false),ArrowLeft:()=>turnPage(1),ArrowRight:()=>turnPage(-1),Enter:tap,' ':tap,e:examples}[e.key]
         if(fn){e.preventDefault();fn()}
       }
     }
-    order=[];index=0;review=false;locked=false;dirty=false;gridMode=false;back=false;page=-1;lastRating=null;detailCard=null;detailPane=null
+    order=[];index=0;review=false;pinnedOnly=false;locked=false;dirty=false;gridMode=false;back=false;page=-1;lastRating=null;detailCard=null;detailPane=null
     deck.className=''
     desk=E('div','desk')
     query=E('input')
@@ -382,7 +400,7 @@ const vocabularyAI = (() => {
     const addButton=icon('＋','単語を追加',()=>edit())
     viewButton=icon('','一覧表示',()=>setView(!gridMode));viewButton.classList.add('view-toggle')
     addButton.classList.add('solid')
-    scope=append(E('div','ranges'),...['すべて','覚えていない'].map((t,i)=>btn(t,()=>{review=!!i;rebuild()})))
+    scope=append(E('div','ranges'),...['すべて','覚えていない','固定'].map((t,i)=>btn(t,()=>{review=i===1;pinnedOnly=i===2;rebuild()})))
     shuffleButton=btn('⇄  シャッフル',shuffle,'mix')
     shuffleButton.setAttribute('aria-label','シャッフル')
     cycleButton=btn('',toggleCycle,'cycle')
@@ -391,12 +409,12 @@ const vocabularyAI = (() => {
     syncCycle()
     pile=E('div','pile')
     pile.tabIndex=0
-    pile.setAttribute('role','button')
+    pile.setAttribute('role','group')
     pile.setAttribute('aria-label','タップで反転、裏面の長押しで例文')
     pile.onpointerdown=start
     pile.onselectstart=pile.ondragstart=e=>e.preventDefault()
     pile.addEventListener('touchstart',e=>{
-      if(current()&&e.cancelable)e.preventDefault()
+      if(current()&&e.cancelable&&!e.target.closest?.('.pin-hole'))e.preventDefault()
     },{passive:false})
     pile.onclick=e=>{if(e.detail===0&&e.target===pile)tap()}
     pile.onpointermove=move
@@ -405,7 +423,7 @@ const vocabularyAI = (() => {
     pile.oncontextmenu=e=>e.preventDefault()
     tools=E('div','tools')
     rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),undoButton,stopButton,btn('↑  覚えた',()=>grade(true),'rate'))
-    studyLine=line(scope,append(E('div','playback'),cycleButton,shuffleButton))
+    studyLine=line(scope,append(E('div','playback'),cycleButton,shuffleButton));studyLine.classList.add('study-line')
     overview=E('div','card-overview');overview.hidden=true
     overview.setAttribute('aria-label','長文別の単語一覧')
     desk.append(line(viewButton,lookup,addButton),studyLine,pile,rates,tools,overview)
@@ -428,7 +446,7 @@ const vocabularyAI = (() => {
   }
   function syncView(){
     desk.classList.toggle('grid-view',gridMode)
-    studyLine.hidden=pile.hidden=tools.hidden=gridMode
+    studyLine.hidden=false;studyLine.querySelector('.playback').hidden=gridMode;pile.hidden=tools.hidden=gridMode
     rates.hidden=gridMode||(!current()&&!canUndo())
     overview.hidden=!gridMode
     const label=gridMode?'カード学習に戻る':'一覧表示'
@@ -441,7 +459,7 @@ const vocabularyAI = (() => {
     if(locked||drag||desk.hidden)return
     stopCycle();cancelDrag();clearUndo()
     gridMode=on
-    if(!on&&selected&&!eligible(selected))review=false
+    if(!on&&selected&&!eligible(selected)){review=false;pinnedOnly=false}
     syncView()
     if(on){renderGrid(false);viewButton.focus({preventScroll:true})}
     else{
@@ -463,7 +481,24 @@ const vocabularyAI = (() => {
     const q=fold(query.value)
     return !q||[...forms(w),w.meaning,...w.senses.map(s=>s.meaning)].some(t=>fold(t).includes(q))
   }
-  function eligible(w){return (!review||w.status==='review')&&matchesQuery(w)}
+  function eligible(w){return (!review||w.status==='review')&&(!pinnedOnly||w.pinned)&&matchesQuery(w)}
+  function cardOutline(w){return w&&(w.status==='review'||w.pinned)?' review-card':''}
+  function syncScope(){Array.from(scope.children).forEach((b,i)=>{const on=i===0?!review&&!pinnedOnly:i===1?review:pinnedOnly;b.classList.toggle('chosen',on);b.setAttribute('aria-pressed',String(on))})}
+  function pinHole(w,{passive=false,tabIndex=0}={}){
+    if(passive){const mark=E('span','pin-hole is-preview'+(w.pinned?' pinned':''));mark.setAttribute('aria-hidden','true');return mark}
+    const hole=btn('',()=>togglePinned(w),'pin-hole');hole.tabIndex=tabIndex;hole.setAttribute('aria-pressed',String(!!w.pinned));hole.title=w.pinned?'固定を解除':'カードを固定';hole.setAttribute('aria-label',hole.title);
+    hole.addEventListener('pointerdown',e=>e.stopPropagation());return hole;
+  }
+  function togglePinned(w){
+    if(locked||!state.vocabulary.includes(w))return;
+    const before=!!w.pinned;w.pinned=!before;
+    if(!save()){w.pinned=before;flash('保存できませんでした');return}
+    if(pinnedOnly&&!w.pinned&&lastRating?.word===w)clearUndo();
+    if(detailCard===w){dirty=true;renderOverviewCard()}
+    else if(gridMode)renderGrid(false)
+    else {const next=pinnedOnly&&!w.pinned?order.slice(index+1).concat(order.slice(0,index)).find(eligible):current();rebuild(true,next);pile.focus({preventScroll:true})}
+    haptic();flash(w.pinned?'固定しました':'固定を解除しました');
+  }
   const alphabet=new Intl.Collator('en',{sensitivity:'base',numeric:true})
   const headword=w=>w.lemma||w.text
   function overviewGroups(words){
@@ -479,20 +514,20 @@ const vocabularyAI = (() => {
       .map(group=>({...group,words:group.words.sort((a,b)=>alphabet.compare(headword(a),headword(b)))}))
   }
   function renderGrid(reset=false,reveal=null){
-    const pos=overview.scrollTop
+    syncScope();const pos=overview.scrollTop
     gridCards=new Map()
     overview.replaceChildren()
-    const groups=overviewGroups(state.vocabulary.filter(matchesQuery))
+    const groups=overviewGroups(state.vocabulary.filter(eligible))
     if(!groups.length){
-      overview.append(E('div','empty',query.value?'一致するカードがありません':'単語がまだありません'))
+      overview.append(E('div','empty',query.value?'一致するカードがありません':pinnedOnly?'固定したカードはありません':review?'復習するカードはありません':'単語がまだありません'))
     }else for(const group of groups){
       const cards=E('div','overview-grid')
       for(const w of group.words){
-        const b=btn('',()=>openOverviewCard(w),'overview-card'+(w.status==='review'?' review-card':''))
+        const b=btn('',()=>openOverviewCard(w),'overview-card'+cardOutline(w))
         const meaning=w.meaning||w.senses[0]?.meaning
         b.append(E('span','overview-term',headword(w)))
         if(meaning)b.append(E('span','overview-meaning',meaning))
-        cards.append(b);gridCards.set(w,b)
+        cards.append(append(E('div','overview-cell'),b,pinHole(w)));gridCards.set(w,b)
       }
       overview.append(append(E('section','overview-section'),E('h3','overview-heading',group.label),cards))
     }
@@ -503,7 +538,7 @@ const vocabularyAI = (() => {
     }
     dirty=false
   }
-  function overviewOrder(){return overviewGroups(state.vocabulary.filter(matchesQuery)).flatMap(g=>g.words)}
+  function overviewOrder(){const words=state.vocabulary.filter(eligible);if(detailCard&&!words.includes(detailCard)&&state.vocabulary.includes(detailCard))words.push(detailCard);return overviewGroups(words).flatMap(g=>g.words)}
   function openOverviewCard(w){
     if(locked||drag||!gridMode||!state.vocabulary.includes(w))return;
     stopCycle();clearUndo();detailCard=w;desk.hidden=true;renderOverviewCard();detailPane.querySelector('button')?.focus({preventScroll:true});
@@ -537,7 +572,7 @@ const vocabularyAI = (() => {
       if(s.example){const ex=E('div','inspection-example');ex.append(highlightExample(s,w));if(s.translation)ex.append(E('div','',s.translation));sense.append(ex)}
       senses.append(sense);
     }
-    const card=append(E('div','inspection-card'+(w.status==='review'?' review-card':'')),term,senses);
+    const card=append(E('div','inspection-card'+cardOutline(w)),term,senses,pinHole(w));
     detailPane.replaceChildren(line(close,editBtn),append(E('div','inspection-nav'),prev,card,next));
   }
   function changed(){
@@ -596,20 +631,17 @@ const vocabularyAI = (() => {
       }
     }
     const hint=s?(list.length>1?'←  '+(page+1)+' / '+list.length+'  →　':'')+'タップで意味へ':list.length?'長押しで例文':'編集で語義を追加'
-    face.replaceChildren(E('div','folio',s?'EXAMPLE':w.lemma||w.text),body,E('div','foot',hint))
+    face.replaceChildren(E('div','folio',s?'EXAMPLE':w.lemma||w.text),body,E('div','foot',hint),pinHole(w,{tabIndex:back?0:-1}))
     fit()
   }
-  function frontContent(target,w,i,total){
+  function frontContent(target,w,i,total,passive=false){
     const term=E('div','copy term',headword(w));if(w.ipa)term.append(E('span','ipa','/'+w.ipa+'/'));
-    return append(target,E('div','folio','MARGIN.   /   '+String(i+1).padStart(2,'0')+'  ·  '+total),term,E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'));
+    return append(target,E('div','folio','MARGIN.   /   '+String(i+1).padStart(2,'0')+'  ·  '+total),term,E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'),pinHole(w,{passive,tabIndex:back?-1:0}));
   }
   function render(){
     if(gridMode){renderGrid();return}
     const w=current()
-    Array.from(scope.children).forEach((b,i)=>{
-      b.classList.toggle('chosen',!!i===review)
-      b.setAttribute('aria-pressed',String(!!i===review))
-    })
+    syncScope()
     cycleButton.disabled=!w
     shuffleButton.disabled=order.length<2
     pile.replaceChildren()
@@ -617,17 +649,18 @@ const vocabularyAI = (() => {
     syncUndo();rates.hidden=!w&&!canUndo()
     for(const b of rates.querySelectorAll('.rate'))b.disabled=!w
     if(!w){
-      const empty=append(E('div','empty'),E('strong','',query.value?'一致するカードがありません':review?'復習するカードはありません':'最初のカードを作ろう'))
-      if(!review&&!query.value)empty.append(btn('＋ 英語を入力',()=>edit(),'solid'))
+      const empty=append(E('div','empty'),E('strong','',query.value?'一致するカードがありません':pinnedOnly?'固定したカードはありません':review?'復習するカードはありません':'最初のカードを作ろう'))
+      if(!review&&!pinnedOnly&&!query.value)empty.append(btn('＋ 英語を入力',()=>edit(),'solid'))
       pile.append(empty)
       return
     }
     const front=frontContent(E('div','face'),w,index,order.length)
-    const flip=append(E('div','turn'+(back?' flipped':'')+(w.status==='review'?' review-card':'')),front,E('div','face reverse'))
+    const flip=append(E('div','turn'+(back?' flipped':'') +cardOutline(w)),front,E('div','face reverse'))
     const nextIndex=(index+1)%order.length,next=order[nextIndex]
-    const preview=frontContent(E('div','sheet preview-sheet'+(next.status==='review'?' review-card':'')),next,nextIndex,order.length)
+    const preview=frontContent(E('div','sheet preview-sheet'+cardOutline(next)),next,nextIndex,order.length,true)
     preview.setAttribute('aria-hidden','true')
-    pile.append(E('div','sheet far'),preview,append(E('div','motion'),flip))
+    const third=order[(index+2)%order.length],far=append(E('div','sheet far'+cardOutline(third)),pinHole(third,{passive:true}));far.setAttribute('aria-hidden','true');
+    pile.append(far,preview,append(E('div','motion'),flip))
     if(meter)pile.append(meter)
     paintBack()
     if(needsWork(w)){
@@ -643,6 +676,7 @@ const vocabularyAI = (() => {
     if(page>=0){page=-1;render();return}
     back=!back
     pile.querySelector('.turn').classList.toggle('flipped',back)
+    pile.querySelector('.face:not(.reverse) .pin-hole').tabIndex=back?-1:0;pile.querySelector('.reverse .pin-hole').tabIndex=back?0:-1
     haptic()
   }
   function examples(){
@@ -659,7 +693,7 @@ const vocabularyAI = (() => {
   }
 
   function start(e){
-    if(locked||drag||!current()||e.button!==0)return
+    if(locked||drag||!current()||e.button!==0||e.target?.closest?.('.pin-hole'))return
     e.preventDefault()
     window.getSelection()?.removeAllRanges()
     pile.setPointerCapture(e.pointerId)
@@ -940,7 +974,7 @@ const vocabularyAI = (() => {
       }else{
         if(!add({text}))return flash('保存できませんでした')
         const added=duplicate(text)
-        query.value='';review=false
+        query.value='';review=false;pinnedOnly=false
         finishForm()
         if(gridMode)renderGrid(false,added)
         else rebuild(false,added)
