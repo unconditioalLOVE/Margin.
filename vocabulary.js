@@ -7,7 +7,7 @@ const vocabularyAI = (() => {
   function normalize(entries){
     return arr(entries).filter(w=>obj(w)&&fold(w.text)).map(w=>({
       text:w.text, ipa:cleanIPA(w.ipa), lemma:txt(w.lemma), pos:txt(w.pos), meaning:txt(w.meaning),
-      sentence:txt(w.sentence), title:txt(w.title), translation:txt(w.translation),
+      sentence:txt(w.sentence), title:txt(w.title), lessonId:txt(w.lessonId), translation:txt(w.translation),
       forms:arr(w.forms).filter(t=>typeof t==='string'),
       senses:arr(w.senses).filter(obj).map(cleanSense),
       status:['known','review'].includes(w.status)?w.status:'',
@@ -131,7 +131,7 @@ const vocabularyAI = (() => {
         if(other){
           other.forms=[...new Set([...forms(other),...forms(w)])]
           if(w.status)other.status=w.status
-          if(!other.sentence&&w.sentence)Object.assign(other,{sentence:w.sentence,title:w.title,translation:w.translation})
+          if(!other.sentence&&w.sentence)Object.assign(other,{sentence:w.sentence,title:w.title,lessonId:w.lessonId,translation:w.translation})
           if(!other.ipa)other.ipa=data.ipa
           if(!other.senses.length)Object.assign(other,data,{pending:false,baseChecked:true})
           state.vocabulary.splice(state.vocabulary.indexOf(w),1)
@@ -248,10 +248,29 @@ const vocabularyAI = (() => {
     #deck .desk,#deck .desk *:not(input){-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}
   #deck .pile{grid-column:2;grid-row:1/5;align-self:center}
   }
+  /* Separate, scrollable card overview; the study controls stay out of this view. */
+  #deck .desk.grid-view{width:min(94vw,780px,100%);height:100%;max-height:850px;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);align-items:stretch;align-content:stretch;gap:9px}
+  #deck .view-toggle{display:grid;place-items:center;flex:none}
+  #deck .view-toggle svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.7;fill:none}
+  #deck .grid-view .line{min-width:0}
+  #deck .card-overview{min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:4px 3px 18px;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}
+  #deck .overview-section{min-width:0}
+  #deck .overview-heading{font:600 13px/1.4 system-ui,sans-serif;color:#546e62;margin:4px 3px 8px;overflow-wrap:anywhere}
+  #deck .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  #deck .overview-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:88px;padding:12px 10px;border:1px solid #d5d8cc;border-radius:11px;background:#fffdf7;box-shadow:0 2px 6px #233f3009;white-space:normal;text-align:center;overflow-wrap:anywhere}
+  #deck .overview-card:active{background:#e6eee4}
+  #deck .overview-term{font:600 18px/1.23 Georgia,serif;color:#123f32;overflow-wrap:anywhere;max-width:100%}
+  #deck .overview-meaning{font:400 12px/1.4 system-ui,sans-serif;color:#627568;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
+  #deck .overview-card.just-added{animation:card-arrived .85s ease-out}
+  @keyframes card-arrived{from{box-shadow:0 0 0 2px #568575;background:#dcebe0}to{box-shadow:0 2px 6px #233f3009;background:#fffdf7}}
+  #deck .card-overview .empty{height:auto;min-height:120px;padding:20px}
+  @media(min-width:650px){#deck .overview-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#deck .overview-card{min-height:102px}}
+  @media(max-width:350px){#deck .overview-grid{gap:6px}#deck .overview-card{padding:10px 7px}#deck .overview-term{font-size:16px}#deck .view-toggle,#deck .line .iconBtn.solid{width:36px}}
   @media(prefers-reduced-motion:reduce){#deck *,#deck[open],#deck::backdrop{transition:none!important;animation:none!important}}
   `
-  let deck,desk,pile,query,scope,shuffleButton,tools,rates,message,toastTimer
-  let order=[],index=0,review=false,back=false,page=-1,locked=false,drag=null,dirty=false
+  let deck,desk,pile,query,scope,shuffleButton,tools,rates,message,toastTimer,viewButton,overview,studyLine
+  let order=[],index=0,review=false,back=false,page=-1,locked=false,drag=null,dirty=false,gridMode=false
+  let gridCards=new Map()
   const current=()=>order[index]
   const ms=n=>matchMedia('(prefers-reduced-motion: reduce)').matches?0:n
   const haptic=()=>navigator.vibrate?.(9)
@@ -319,15 +338,15 @@ const vocabularyAI = (() => {
       document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCycle();clearRatingConfetti()}})
       deck.setAttribute('aria-label','単語帳')
       document.body.append(deck)
-      deck.oncancel=e=>{e.preventDefault();if(!locked)desk.hidden?finishForm():close()}
-      deck.onclick=e=>{if(e.target===deck&&!locked)(desk.hidden?finishForm():close())}
+      deck.oncancel=e=>{e.preventDefault();if(!locked)backOrClose()}
+      deck.onclick=e=>{if(e.target===deck&&!locked)backOrClose()}
       deck.onkeydown=e=>{
-        if(locked||desk.hidden||e.target!==pile)return
+        if(locked||desk.hidden||gridMode||e.target!==pile)return
         const fn={ArrowUp:()=>grade(true),ArrowDown:()=>grade(false),ArrowLeft:()=>turnPage(1),ArrowRight:()=>turnPage(-1),Enter:tap,' ':tap,e:examples}[e.key]
         if(fn){e.preventDefault();fn()}
       }
     }
-    order=[];index=0;review=false;locked=false;dirty=false
+    order=[];index=0;review=false;locked=false;dirty=false;gridMode=false;back=false;page=-1
     deck.className=''
     desk=E('div','desk')
     query=E('input')
@@ -338,6 +357,7 @@ const vocabularyAI = (() => {
     magnifier.innerHTML='<svg width="17" height="17" style="display:block" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>'
     const lookup=append(E('div','lookup'),magnifier,query,icon('×','検索を解除',()=>{query.value='';rebuild()}))
     const addButton=icon('＋','単語を追加',()=>edit())
+    viewButton=icon('','一覧表示',()=>setView(!gridMode));viewButton.classList.add('view-toggle')
     addButton.classList.add('solid')
     scope=append(E('div','ranges'),...['すべて','覚えていない'].map((t,i)=>btn(t,()=>{review=!!i;rebuild()})))
     shuffleButton=btn('⇄  シャッフル',shuffle,'mix')
@@ -361,7 +381,11 @@ const vocabularyAI = (() => {
     pile.oncontextmenu=e=>e.preventDefault()
     tools=E('div','tools')
     rates=line(btn('↓  覚えていない',()=>grade(false),'rate'),stopButton,btn('↑  覚えた',()=>grade(true),'rate'))
-    desk.append(line(lookup,addButton),line(scope,append(E('div','playback'),cycleButton,shuffleButton)),pile,rates,tools)
+    studyLine=line(scope,append(E('div','playback'),cycleButton,shuffleButton))
+    overview=E('div','card-overview');overview.hidden=true
+    overview.setAttribute('aria-label','長文別の単語一覧')
+    desk.append(line(viewButton,lookup,addButton),studyLine,pile,rates,tools,overview)
+    syncView()
     message=E('div','msg')
     message.setAttribute('role','status')
     message.hidden=true
@@ -371,6 +395,34 @@ const vocabularyAI = (() => {
     rebuild()
     backfill()
     pile.focus({preventScroll:true})
+  }
+  function backOrClose(){
+    if(desk.hidden)finishForm()
+    else if(gridMode)setView(false)
+    else close()
+  }
+  function syncView(){
+    desk.classList.toggle('grid-view',gridMode)
+    studyLine.hidden=pile.hidden=tools.hidden=gridMode
+    rates.hidden=gridMode||!current()
+    overview.hidden=!gridMode
+    const label=gridMode?'カード学習に戻る':'一覧表示'
+    viewButton.title=label;viewButton.setAttribute('aria-label',label)
+    viewButton.innerHTML=gridMode
+      ?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>'
+      :'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
+  }
+  function setView(on,selected=null){
+    if(locked||drag||desk.hidden)return
+    stopCycle();cancelDrag()
+    gridMode=on
+    if(!on&&selected&&!eligible(selected))review=false
+    syncView()
+    if(on){renderGrid(false);viewButton.focus({preventScroll:true})}
+    else{
+      rebuild(!selected,selected)
+      pile.focus({preventScroll:true})
+    }
   }
   function close(){
     if(locked)return
@@ -382,23 +434,64 @@ const vocabularyAI = (() => {
     deck.className='closing'
     setTimeout(()=>{deck.close();locked=false},ms(250))
   }
-  function eligible(w){
+  function matchesQuery(w){
     const q=fold(query.value)
-    return (!review||w.status==='review')&&(!q||[...forms(w),w.meaning,...w.senses.map(s=>s.meaning)].some(t=>fold(t).includes(q)))
+    return !q||[...forms(w),w.meaning,...w.senses.map(s=>s.meaning)].some(t=>fold(t).includes(q))
+  }
+  function eligible(w){return (!review||w.status==='review')&&matchesQuery(w)}
+  const alphabet=new Intl.Collator('en',{sensitivity:'base',numeric:true})
+  const headword=w=>w.lemma||w.text
+  function overviewGroups(words){
+    const groups=new Map(),lessons=state.lessons||[]
+    for(const w of words){
+      const lesson=(w.lessonId&&lessons.find(l=>l.id===w.lessonId))||(!w.lessonId&&w.title&&lessons.find(l=>l.title===w.title))
+      const key=lesson?'lesson:'+lesson.id:w.lessonId?'lesson:'+w.lessonId:w.title?'title:'+w.title:'other'
+      const label=lesson?.title||w.title||'その他'
+      if(!groups.has(key))groups.set(key,{key,label,words:[]})
+      groups.get(key).words.push(w)
+    }
+    return [...groups.values()].sort((a,b)=>a.key==='other'?1:b.key==='other'?-1:alphabet.compare(a.label,b.label))
+      .map(group=>({...group,words:group.words.sort((a,b)=>alphabet.compare(headword(a),headword(b)))}))
+  }
+  function renderGrid(reset=false,reveal=null){
+    const pos=overview.scrollTop
+    gridCards=new Map()
+    overview.replaceChildren()
+    const groups=overviewGroups(state.vocabulary.filter(matchesQuery))
+    if(!groups.length){
+      overview.append(E('div','empty',query.value?'一致するカードがありません':'単語がまだありません'))
+    }else for(const group of groups){
+      const cards=E('div','overview-grid')
+      for(const w of group.words){
+        const b=btn('',()=>setView(false,w),'overview-card')
+        const meaning=w.meaning||w.senses[0]?.meaning
+        b.append(E('span','overview-term',headword(w)))
+        if(meaning)b.append(E('span','overview-meaning',meaning))
+        cards.append(b);gridCards.set(w,b)
+      }
+      overview.append(append(E('section','overview-section'),E('h3','overview-heading',group.label),cards))
+    }
+    overview.scrollTop=reset?0:pos
+    if(reveal&&gridCards.has(reveal)){
+      const card=gridCards.get(reveal);card.classList.add('just-added')
+      card.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+    dirty=false
   }
   function changed(){
     if(!deck?.open)return
     if(locked||drag||desk.hidden){dirty=true;return}
     rebuild(true)
   }
-  function rebuild(keep=false){
+  function rebuild(keep=false,selected=null){
     cancelDrag()
+    if(gridMode){renderGrid(!keep);return}
     const old=current(),pool=state.vocabulary.filter(eligible)
     if(keep){
       const left=new Set(pool)
       order=order.filter(w=>left.delete(w)).concat([...left])
     }else order=pool
-    index=keep&&order.includes(old)?order.indexOf(old):0
+    index=selected&&order.includes(selected)?order.indexOf(selected):keep&&order.includes(old)?order.indexOf(old):0
     if(!keep||old!==current()){back=false;page=-1}
     dirty=false
     render()
@@ -416,6 +509,7 @@ const vocabularyAI = (() => {
     return el
   }
   function fit(){
+    if(gridMode)return
     for(const el of pile.querySelectorAll('.copy')){
       el.style.fontSize=el.classList.contains('term')?'':Math.min(21,pile.clientWidth/20)+'px'
       let n=parseFloat(getComputedStyle(el).fontSize)
@@ -442,6 +536,7 @@ const vocabularyAI = (() => {
     fit()
   }
   function render(){
+    if(gridMode){renderGrid();return}
     const w=current()
     Array.from(scope.children).forEach((b,i)=>{
       b.classList.toggle('chosen',!!i===review)
@@ -682,7 +777,7 @@ const vocabularyAI = (() => {
     desk.hidden=false
     if(dirty)rebuild(true)
     fit()
-    pile.focus({preventScroll:true})
+    if(gridMode)viewButton.focus({preventScroll:true});else pile.focus({preventScroll:true})
   }
   function edit(w){
     if(locked||drag)return
@@ -748,8 +843,11 @@ const vocabularyAI = (() => {
         if(!ipa)generate(w)
       }else{
         if(!add({text}))return flash('保存できませんでした')
+        const added=duplicate(text)
+        query.value='';review=false
         finishForm()
-        rebuild(true)
+        if(gridMode)renderGrid(false,added)
+        else rebuild(false,added)
         flash('追加しました')
       }
     }
@@ -759,3 +857,4 @@ const vocabularyAI = (() => {
   window.addEventListener('resize',()=>{if(deck?.open&&!desk.hidden)fit()})
   return {open,settings,normalize,add,duplicate}
 })()
+
