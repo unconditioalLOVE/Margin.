@@ -192,11 +192,14 @@ const vocabularyAI = (() => {
   #deck .desk,#deck .desk *:not(input){-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}
   #deck .pile{position:relative;isolation:isolate;aspect-ratio:100/65;width:100%;margin:12px 0 18px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;outline-offset:9px}
   #deck .sheet,#deck .motion,#deck .turn,#deck .face{position:absolute;inset:0;border-radius:14px}
+  #deck .motion{transform-origin:88% 50%;will-change:transform}
   #deck .sheet,#deck .face{background:var(--paper);border:1px solid #d5d8c9;box-shadow:0 3px 7px #233f3010,0 12px 27px #233f300c}
   #deck .turn.review-card>.face,#deck .sheet.review-card{border:1.5px solid #202420}
   #deck .sheet{transform:translate(2px,6px) rotate(.65deg) scale(.991);background:#faf7e9}
   #deck .sheet{padding:6%;overflow:hidden}
   #deck .sheet .copy{height:100%}
+  #deck .sheet.preview-sheet{display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:4.5% 6%;background:var(--paper)}
+  #deck .sheet.preview-sheet .copy{height:auto}
   #deck .far{transform:translate(-2px,11px) rotate(-.7deg) scale(.981);background:#f1efdf}
   #deck .turn{transform-style:preserve-3d;transition:transform .36s cubic-bezier(.2,.68,.26,1);transform:perspective(1100px) rotateY(0)}
   #deck .turn.flipped{transform:perspective(1100px) rotateY(180deg)}
@@ -596,6 +599,10 @@ const vocabularyAI = (() => {
     face.replaceChildren(E('div','folio',s?'EXAMPLE':w.lemma||w.text),body,E('div','foot',hint))
     fit()
   }
+  function frontContent(target,w,i,total){
+    const term=E('div','copy term',headword(w));if(w.ipa)term.append(E('span','ipa','/'+w.ipa+'/'));
+    return append(target,E('div','folio','MARGIN.   /   '+String(i+1).padStart(2,'0')+'  ·  '+total),term,E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'));
+  }
   function render(){
     if(gridMode){renderGrid();return}
     const w=current()
@@ -615,14 +622,11 @@ const vocabularyAI = (() => {
       pile.append(empty)
       return
     }
-    const front=append(E('div','face'),E('div','folio','MARGIN.   /   '+String(index+1).padStart(2,'0')+'  ·  '+order.length),
-      E('div','copy term',w.lemma||w.text),E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'))
-    if(w.ipa)front.querySelector('.term').append(E('span','ipa','/'+w.ipa+'/'))
+    const front=frontContent(E('div','face'),w,index,order.length)
     const flip=append(E('div','turn'+(back?' flipped':'')+(w.status==='review'?' review-card':'')),front,E('div','face reverse'))
-    const next=order[(index+1)%order.length]
-    const preview=E('div','sheet'+(next!==w&&next.status==='review'?' review-card':''))
+    const nextIndex=(index+1)%order.length,next=order[nextIndex]
+    const preview=frontContent(E('div','sheet preview-sheet'+(next.status==='review'?' review-card':'')),next,nextIndex,order.length)
     preview.setAttribute('aria-hidden','true')
-    if(next!==w)preview.append(E('div','copy term preview',next.lemma||next.text))
     pile.append(E('div','sheet far'),preview,append(E('div','motion'),flip))
     if(meter)pile.append(meter)
     paintBack()
@@ -674,7 +678,9 @@ const vocabularyAI = (() => {
       g.axis=Math.abs(x)>Math.abs(y)?'x':'y'
     }
     if(g.axis==='y'){
-      g.node.style.transform='perspective(900px) translateY('+y+'px) rotate('+clamp(y/40,-6,6)+'deg) rotateX('+clamp(-y/20,-9,9)+'deg)'
+      const travel=clamp(y,-pile.clientHeight*.72,pile.clientHeight*.72);
+      // Positive rotation lifts the left edge on an upward swipe; a down swipe reverses it.
+      g.node.style.transform=cardTurn(travel,clamp(-y/14,-18,18),clamp(-y/28,-10,10))
     }else if(page>=0)g.node.style.transform='translateX('+clamp(x*.32,-40,40)+'px)'
   }
   function cancelDrag(){
@@ -802,6 +808,23 @@ const vocabularyAI = (() => {
     index=Math.max(0,order.indexOf(w));back=false;page=-1;lastRating=null;clearRatingConfetti();haptic();render();pile.focus({preventScroll:true});
     flash('直前の判定を取り消しました');
   }
+  function cardTurn(y,angle,depth=0,x=0,scale=1){return 'perspective(900px) translate3d('+x+'px,'+y+'px,0) rotateZ('+angle+'deg) rotateX('+depth+'deg) scale('+scale+')'}
+  async function tuckCard(known){
+    const node=pile.querySelector('.motion'),preview=pile.children[1],far=pile.children[0];
+    if(!node||!preview||!far||!ms(1))return;
+    const dir=known?-1:1,travel=Math.max(65,pile.clientHeight*.78),angle=-dir*18;
+    const raised=cardTurn(dir*travel,angle,-dir*9,-5,.995);
+    node.style.zIndex='3';preview.style.zIndex='2';far.style.zIndex='1';
+    const lift=node.animate([{transform:node.style.transform||'none'},{transform:raised}],{duration:ms(150),easing:'cubic-bezier(.22,.72,.36,1)',fill:'forwards'});
+    const reveal=preview.animate([{transform:'translate(2px,6px) rotate(.65deg) scale(.991)'},{transform:'none'}],{duration:ms(310),easing:'ease-out',fill:'forwards'});
+    const shift=far.animate([{transform:'translate(-2px,11px) rotate(-.7deg) scale(.981)'},{transform:'translate(2px,6px) rotate(.65deg) scale(.991)'}],{duration:ms(310),easing:'ease-out',fill:'forwards'});
+    await lift.finished;
+    node.style.transform=raised;lift.cancel();
+    // The raised card passes under the next sheet, then flattens into the rear of the stack.
+    node.style.zIndex='0';
+    const tuck=node.animate([{transform:raised},{transform:cardTurn(dir*travel*.45,angle*.55,-dir*4,-8,.985),offset:.45},{transform:cardTurn(11,0,0,-2,.981)}],{duration:ms(240),easing:'cubic-bezier(.32,.05,.35,1)',fill:'forwards'});
+    await Promise.all([tuck.finished,reveal.finished,shift.finished]);
+  }
   function grade(known){return advance(known,false)}
   async function advance(known,automatic){
     if(locked||!current()||drag)return
@@ -814,16 +837,12 @@ const vocabularyAI = (() => {
       haptic()
       if(known)ratingConfetti(old==='review'?'gold':'yes')
     }
-    const node=pile.querySelector('.motion'),dir=known?-1:1
-    const out='perspective(900px) translateY('+dir*115+'dvh) rotate('+dir*8+'deg) rotateX('+dir*-10+'deg)'
-    pile.children[1].animate([{transform:'none'}],{duration:ms(240),fill:'forwards'})
-    await node.animate([{transform:node.style.transform||'none'},{transform:out}],{duration:ms(245),easing:'ease-in',fill:'forwards'}).finished
+    try{await tuckCard(known)}catch(e){/* Rating remains saved even if the visual transition is interrupted. */}
     if(!automatic&&review&&known)order.splice(index,1)
     else index++
     if(index>=order.length)index=0
     back=false;page=-1
     unlock()
-    pile.querySelector('.motion')?.animate([{transform:'translateY(4px)'},{transform:'none'}],ms(130))
   }
   async function shuffle(){
     if(locked||drag||order.length<2)return
