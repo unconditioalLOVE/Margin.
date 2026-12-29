@@ -204,6 +204,8 @@ const vocabularyAI = (() => {
   #deck .pin-hole.is-preview{visibility:hidden;pointer-events:none}
   #deck .turn.flipped>.face:not(.reverse) .pin-hole,#deck .turn:not(.flipped)>.reverse .pin-hole{visibility:hidden;pointer-events:none}
   #deck .face .folio,#deck .preview-sheet .folio{padding-right:18px}
+  #deck .reverse .pin-hole{left:4px;right:auto}
+  #deck .reverse .folio{padding-left:18px;padding-right:0}
   #deck .sheet{transform:translate(2px,6px) rotate(.65deg) scale(.991);background:#faf7e9}
   #deck .sheet{padding:6%;overflow:hidden}
   #deck .sheet .copy{height:100%}
@@ -223,6 +225,9 @@ const vocabularyAI = (() => {
   #deck .term{font:600 clamp(27px,9vw,46px)/1.15 Georgia,serif;text-align:center;letter-spacing:-.025em;color:#123f32}
   #deck .foot{text-align:center;color:#62796d;font-size:11px;letter-spacing:.05em}
   #deck .definition{font-weight:600}
+  #deck .question-ja{text-align:center;line-height:1.5;color:var(--ink)}
+  #deck .tools .direction{border:1px solid #bdcec1;border-radius:9px;padding:5px 8px;min-height:32px;font-size:12px}
+  #deck .tools .direction[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
   #deck .part{font-size:.72em;color:#356451;margin-right:.65em;font-weight:500}
   #deck .usage{font-size:.78em;color:#516557;font-weight:400}
   #deck .example{font:1.22em/1.25 Georgia,serif}
@@ -610,36 +615,49 @@ const vocabularyAI = (() => {
     el.textContent=text
     return el
   }
+  function reverseQuiz(){return !!state.settings.vocabularyReverse}
+  function toggleReverseQuiz(){
+    if(locked||drag)return;
+    const before=reverseQuiz();state.settings.vocabularyReverse=!before;
+    if(!save()){state.settings.vocabularyReverse=before;flash('表示設定を保存できませんでした');return}
+    back=false;page=-1;render();if(cycling)startCycleClock();pile.focus({preventScroll:true});
+  }
+  function directionButton(){const b=btn('日→英',toggleReverseQuiz,'direction');b.setAttribute('aria-pressed',String(reverseQuiz()));b.setAttribute('aria-label',reverseQuiz()?'逆モードを終了（英語から日本語）':'逆モード（日本語から英語）');b.title=reverseQuiz()?'日本語から英語：オン':'日本語から英語：オフ';return b}
   function fit(){
     if(gridMode)return
     for(const el of pile.querySelectorAll('.copy')){
-      el.style.fontSize=el.classList.contains('term')?'':Math.min(21,pile.clientWidth/20)+'px'
+      el.style.fontSize=el.classList.contains('term')?'':el.classList.contains('question-ja')?Math.min(25,pile.clientWidth/15)+'px':Math.min(21,pile.clientWidth/20)+'px'
       let n=parseFloat(getComputedStyle(el).fontSize)
       while(n>10&&(el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1))el.style.fontSize=(--n)+'px'
     }
   }
-  function paintBack(){
-    const w=current(),face=pile.querySelector('.reverse')
-    const body=E('div','copy')
-    const list=w.senses.filter(s=>s.example)
-    const s=list[page]
-    if(s){
-      body.append(E('div','usage',s.meaning),highlightExample(s,w),E('div','',s.translation))
-    }else{
-      page=-1
-      for(const item of w.senses.length?w.senses:[w]){
-        const d=append(E('div','definition'),E('span','part',item.pos||w.pos),item.meaning||'語義は未登録です')
-        if(item.usage)d.append(E('div','usage',item.usage))
-        body.append(d)
-      }
+  function englishBody(w){
+    const term=E('div','copy term',headword(w));if(w.ipa)term.append(E('span','ipa','/'+w.ipa+'/'));return term;
+  }
+  function japaneseBody(w,question=false){
+    const body=E('div','copy'+(question?' question-ja':''));
+    for(const item of w.senses.length?w.senses:[w]){
+      const d=append(E('div','definition'),E('span','part',item.pos||w.pos),item.meaning||'語義は未登録です');
+      if(!question&&item.usage)d.append(E('div','usage',item.usage));body.append(d);
     }
-    const hint=s?(list.length>1?'←  '+(page+1)+' / '+list.length+'  →　':'')+'タップで意味へ':list.length?'長押しで例文':'編集で語義を追加'
-    face.replaceChildren(E('div','folio',s?'EXAMPLE':w.lemma||w.text),body,E('div','foot',hint),pinHole(w,{tabIndex:back?0:-1}))
-    fit()
+    return body;
+  }
+  function paintBack(){
+    const w=current(),face=pile.querySelector('.reverse'),reverse=reverseQuiz();
+    const list=w.senses.filter(s=>s.example),s=list[page];let body;
+    if(s){
+      body=E('div','copy');body.append(E('div','usage',s.meaning),highlightExample(s,w),E('div','',s.translation));
+    }else{
+      page=-1;body=reverse?englishBody(w):japaneseBody(w);
+    }
+    const hint=s?(list.length>1?'←  '+(page+1)+' / '+list.length+'  →　':'')+(reverse?'タップで英語へ':'タップで意味へ'):list.length?'長押しで例文':reverse?'タップで日本語へ':'編集で語義を追加';
+    face.replaceChildren(E('div','folio',s?'EXAMPLE':reverse?'英語':w.lemma||w.text),body,E('div','foot',hint),pinHole(w,{tabIndex:back?0:-1}));
+    fit();
   }
   function frontContent(target,w,i,total,passive=false){
-    const term=E('div','copy term',headword(w));if(w.ipa)term.append(E('span','ipa','/'+w.ipa+'/'));
-    return append(target,E('div','folio','MARGIN.   /   '+String(i+1).padStart(2,'0')+'  ·  '+total),term,E('div','foot',w.status==='review'?'復習中　·　タップで意味へ':w.status==='known'?'覚えた　·　タップで意味へ':'タップで意味へ'),pinHole(w,{passive,tabIndex:back?-1:0}));
+    const reverse=reverseQuiz(),body=reverse?japaneseBody(w,true):englishBody(w),hint=reverse?'タップで英語へ':'タップで意味へ';
+    const status=w.status==='review'?'復習中　·　':w.status==='known'?'覚えた　·　':'';
+    return append(target,E('div','folio','MARGIN.   /   '+String(i+1).padStart(2,'0')+'  ·  '+total),body,E('div','foot',status+hint),pinHole(w,{passive,tabIndex:back?-1:0}));
   }
   function render(){
     if(gridMode){renderGrid();return}
@@ -671,7 +689,8 @@ const vocabularyAI = (() => {
       else if(!readKey())tools.append(btn('設定でAPIキーを登録',()=>{deck.close();settingsDialog();const box=$('modalBody').querySelector('details');box.open=true;box.scrollIntoView()}))
       else tools.append(E('span','',errors.get(w)||''),btn(w.pending||errors.has(w)?'再試行':'語義を取得',()=>generate(w)))
     }
-    if(w.senses.some(s=>s.example))tools.append(btn(page>=0?'意味':'例文',()=>page>=0?tap():examples()))
+    tools.append(directionButton());
+    if(w.senses.some(s=>s.example))tools.append(btn(page>=0?(reverseQuiz()?'英語':'意味'):'例文',()=>page>=0?tap():examples()))
     tools.append(btn('編集',()=>edit(w)),btn('閉じる',close))
   }
   function tap(){
