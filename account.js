@@ -216,6 +216,7 @@ async function startReader() {
   }
   applySettings()
   renderHome()
+  await consumeDaizenTransfer()
 }
 window.addEventListener('online',flush)
 window.addEventListener('beforeunload',event=>{
