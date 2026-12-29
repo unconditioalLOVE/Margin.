@@ -67,14 +67,34 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manip
 .token-picker,.token-picker *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .token-picker{display:flex;flex-wrap:wrap;gap:4px}
 .token-picker button{padding:4px 8px}
+/* Keep study actions visible without adding another row to the reader. */
+.reader-header #readerReview{flex:none;min-height:40px;font-size:13px;padding:0 8px;color:var(--accent);font-weight:650;white-space:nowrap}
+.panel-bottom #copyDirect{text-align:center;padding-left:3px;font-weight:500}
+.panel-bottom #addWordDirect,.panel-bottom #bookmarkBtn{font-weight:650;color:var(--accent)}
+.panel-bottom #addWordDirect{flex:1.45}
+.panel-bottom #bookmarkBtn.saved{background:var(--soft)}
+#modal.word-select[open]{display:flex;flex-direction:column;overflow:hidden}
+#modal.word-select .dialog-head{flex:none}
+#modal.word-select .dialog-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0;gap:0}
+.word-select-scroll{padding:14px 16px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.word-select-scroll .small{margin:0 0 9px}
+.inline-picker{font:19px/1.8 Georgia,"Times New Roman",serif;overflow-wrap:anywhere;white-space:pre-wrap;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.inline-picker button{display:inline-block;vertical-align:baseline;border:0;background:transparent;min-height:0;border-radius:4px;padding:0 2px;font:inherit;line-height:inherit;white-space:nowrap}
+.inline-picker button.on{background:var(--soft);color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.word-select-actions{display:grid;gap:9px;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--paper);flex:none;min-width:0}
+.word-select-actions .row{flex-wrap:nowrap;gap:8px}
+.word-select-actions .primary{flex:1;min-height:44px}
+.word-select-actions .selected-en{margin:0;max-height:5em;overflow:auto}
+.word-select-actions .small{margin:0}
+@media(max-width:400px){.reader-header>.row{gap:4px}.reader-header #readerReview{padding:0 6px}.inline-picker{font-size:18px}.word-select-scroll{padding:12px}.word-select-actions{padding-inline:12px}}
 </style>
 </head>
 <body>
 <main id="home" class="home"><div class="home-inner"><header class="home-head"><div><div class="brand">Margin.</div><div class="eyebrow">ENGLISH READING</div></div><div class="row"><button id="account" class="quiet">ログイン</button><button id="homeSettings" class="quiet" aria-label="設定">設定</button></div></header><section class="hero"><h1>英文を、読み進める。</h1><p class="muted">分からない一文だけを、必要なときに。</p></section><section id="resume" class="resume" hidden></section><div class="actions"><button id="importBtn" class="primary">＋ 教材を読み込む</button><button id="wordsBtn">単語帳</button><button id="reviewBtn">ブックマーク・復習</button><button id="englishReviewBtn" type="button">英語大全</button></div><section class="stack"><div class="row between"><h2>教材一覧</h2><span id="count" class="muted small"></span></div><input id="search" type="search" placeholder="教材名・出典で検索" aria-label="教材検索"><div id="library" class="stack"></div></section><p class="small muted">教材・単語・学習履歴はこのブラウザに保存されます。設定からバックアップできます。</p></div></main>
-<main id="reader" class="reader" hidden><header class="reader-header"><div class="row"><button id="backHome" class="icon quiet" aria-label="ホームに戻る">‹</button><div class="grow"><div id="readerTitle" class="reader-title"></div><div id="readerProgress" class="small muted"></div><div class="progress"><i id="readBar"></i></div></div><button id="modeMenu" hidden aria-label="選択モード">一文 ▾</button><button id="readerMore" class="icon quiet" aria-label="読解メニュー">⋯</button></div><nav id="modes" class="modebar" aria-label="選択モード"><button data-mode="sentence">一文</button><button data-mode="phrase">フレーズ</button><button data-mode="word">単語</button><div class="ink-tools" role="group" aria-label="手書き">
+<main id="reader" class="reader" hidden><header class="reader-header"><div class="row"><button id="backHome" class="icon quiet" aria-label="ホームに戻る">‹</button><div class="grow"><div id="readerTitle" class="reader-title"></div><div id="readerProgress" class="small muted"></div><div class="progress"><i id="readBar"></i></div></div><button id="modeMenu" hidden aria-label="選択モード">一文 ▾</button><button id="readerReview" class="quiet" aria-label="この教材のブックマーク・復習">復習</button><button id="readerMore" class="icon quiet" aria-label="読解メニュー">⋯</button></div><nav id="modes" class="modebar" aria-label="選択モード"><button data-mode="sentence">一文</button><button data-mode="phrase">フレーズ</button><button data-mode="word">単語</button><div class="ink-tools" role="group" aria-label="手書き">
 <button data-ink="pen" aria-label="鉛筆" title="鉛筆" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15 16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M4 15l5 5"/></svg></button>
 <button data-ink="eraser" aria-label="消しゴム" title="消しゴム" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l-4-4a2 2 0 0 1 0-3l10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H7zM7 9l8 8M12 20h9"/></svg></button>
-</div></nav><button id="exerciseBtn" hidden>原文</button><button id="readerSettings" hidden>設定</button></header><div id="readerBody" class="reader-body side"><div id="scroll" class="scroll" tabindex="0" aria-label="英文本文"><article id="article" class="article"></article></div><button id="reopen" class="reopen" hidden>和訳を表示</button><aside id="panel" class="panel" aria-label="和訳パネル" hidden><div id="grip" class="panel-grip" role="separator" aria-label="パネルの大きさ調整" tabindex="0"></div><div class="panel-toolbar"><div class="panel-tabs" id="tabs"><button data-tab="natural">和訳</button><button data-tab="literal">直訳</button><button data-tab="grammar">構文</button></div><div class="panel-nav"><span id="position" hidden></span><button id="prev" aria-label="前の文">‹</button><button id="next" aria-label="次の文">›</button><button id="closePanel" aria-label="和訳パネルを閉じる">×</button></div></div><div id="panelContent" class="panel-content"></div><div class="panel-bottom"><button id="copyDirect">英文コピー</button><button id="askBtn" hidden>質問文を作成</button><button id="panelMore" aria-label="その他の操作">⋯</button><button id="copyBtn" hidden>範囲</button><button id="bookmarkBtn" hidden>保存・メモ</button></div></aside></div></main>
+</div></nav><button id="exerciseBtn" hidden>原文</button><button id="readerSettings" hidden>設定</button></header><div id="readerBody" class="reader-body side"><div id="scroll" class="scroll" tabindex="0" aria-label="英文本文"><article id="article" class="article"></article></div><button id="reopen" class="reopen" hidden>和訳を表示</button><aside id="panel" class="panel" aria-label="和訳パネル" hidden><div id="grip" class="panel-grip" role="separator" aria-label="パネルの大きさ調整" tabindex="0"></div><div class="panel-toolbar"><div class="panel-tabs" id="tabs"><button data-tab="natural">和訳</button><button data-tab="literal">直訳</button><button data-tab="grammar">構文</button></div><div class="panel-nav"><span id="position" hidden></span><button id="prev" aria-label="前の文">‹</button><button id="next" aria-label="次の文">›</button><button id="closePanel" aria-label="和訳パネルを閉じる">×</button></div></div><div id="panelContent" class="panel-content"></div><div class="panel-bottom"><button id="copyDirect">コピー</button><button id="addWordDirect">＋ 単語</button><button id="bookmarkBtn" aria-label="ブックマークに保存">保存</button><button id="askBtn" hidden>質問文を作成</button><button id="panelMore" aria-label="その他の操作">⋯</button><button id="copyBtn" hidden>範囲</button></div></aside></div></main>
 <dialog id="modal"><div class="dialog-head"><h2 id="modalTitle"></h2><button id="modalClose" class="quiet icon" aria-label="閉じる">✕</button></div><div id="modalBody" class="dialog-body"></div></dialog><div id="toast" class="toast" role="status" hidden></div>
 <script src="./vocabulary.js?v=cards5"></script>
 <script>
@@ -103,7 +123,7 @@ function progressBar(pct){const bar=E('div','progress'),i=E('i');i.style.width=p
 function applySettings(){const s=state.settings;root.dataset.theme=s.theme==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):s.theme;root.style.setProperty('--font',s.font+'px');root.style.setProperty('--leading',s.leading);root.style.setProperty('--panel',s.panel);$('readerBody').classList.toggle('side',s.layout==='side')}
 function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=E('a');a.href=url;a.download=name.replace(/[\\/:*?"<>|]/g,'_');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function renderHome(){const query=$('search').value.trim().toLowerCase(),list=$('library');list.replaceChildren();$('count').textContent=state.lessons.length+' 教材';const last=state.lessons.find(l=>l.id===state.last);$('resume').hidden=!last;if(last){const st=stats(last);$('resume').replaceChildren(E('div','eyebrow','CONTINUE READING'),E('h2','',last.title),E('p','lesson-meta',lessonMeta(last)),E('p','small muted',`確認済み ${st.n} / ${st.total} 文 · ${st.pct}%`),progressBar(st.pct),btn('前回の続きから読む ›',()=>openLesson(last.id),'primary'))}for(const l of [...state.lessons].sort((a,b)=>progress(b).lastViewed-progress(a).lastViewed)){if(query&&!(l.title+' '+lessonMeta(l)+' '+l.source).toLowerCase().includes(query))continue;const st=stats(l),item=E('div','lesson'),open=btn('',()=>openLesson(l.id),'open-lesson');append(open,E('div','lesson-name',l.title),E('div','lesson-meta',lessonMeta(l)),E('div','small muted',`${l.paragraphs.length} 段落 / ${st.total} 文`));const row=E('div','row between');append(row,E('span','small muted',`${st.pct}%${l.warnings.length?' · 注意 '+l.warnings.length+' 件':''}`),btn('管理',()=>lessonMenu(l),'quiet'));append(item,open,progressBar(st.pct),row);list.append(item)}if(!list.children.length)list.append(E('div','empty',query?'該当する教材はありません。':'「＋ 教材を読み込む」から始めてください。'))}
-function dialog(title,...content){$('modalTitle').textContent=title;$('modalBody').replaceChildren(...content);if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0;return $('modalBody')}
+function dialog(title,...content){$('modal').classList.remove('word-select');$('modalTitle').textContent=title;$('modalBody').replaceChildren(...content);if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0;return $('modalBody')}
 function closeDialog(){if($('modal').open)$('modal').close()}
 $('modalClose').onclick=closeDialog;$('modal').addEventListener('click',e=>{if(e.target===$('modal')){const r=$('modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog()}});
 function lessonMenu(l){const name=E('input');name.value=l.title;const metaFields=[['university','大学名'],['year','年度'],['faculty','学部'],['question_number','問題番号']].map(([k,label])=>{const input=E('input');input.value=l[k]||'';return {k,label,input}});const err=E('div','error');dialog('教材の管理',field('題名（本文に表示）',name),...metaFields.map(x=>field(x.label,x.input)),btn('変更を保存',()=>{if(!name.value.trim()){err.textContent='題名を入力してください。';return}l.title=name.value.trim();for(const x of metaFields)l[x.k]=x.input.value.trim();save();closeDialog();renderHome();notify('教材情報を変更しました')}),btn('教材JSONをエクスポート',()=>download(l.title+'.json',l)),btn('この教材の復習',()=>showReview(l.id)),btn('教材を削除',()=>{if(!confirm('「'+l.title+'」と学習履歴を削除しますか？'))return;state.lessons=state.lessons.filter(x=>x!==l);delete state.progress[l.id];if(state.last===l.id)state.last=null;save();closeDialog();renderHome()},'danger'),err);if(l.warnings.length)$('modalBody').append(E('div','warning',l.warnings.join('\n')))}
@@ -288,10 +308,10 @@ function move(delta){const i=active?indexById.get(active.sid):0;const n=flat[i+d
 function detail(title,body,extra=''){const d=E('div','detail-card');append(d,E('div','small muted',title),E('div','',body||'未収録'));if(extra)d.append(E('div','small muted',extra));return d}
 function legend(){const d=E('div','legend');for(const [r,name] of Object.entries(roleNames)){const x=E('span','role-'+r,r==='other'?name:r+' '+name);x.style.color='var(--role)';d.append(x)}return d}
 function renderPanel(){const f=current();if(!f)return;const s=f.s,it=itemFor(s),i=indexById.get(s.id),content=$('panelContent');$('position').textContent=`段落 ${f.pi+1} · ${i+1}/${flat.length} 文`;$('prev').disabled=i===0;$('next').disabled=i===flat.length-1;for(const b of $('tabs').children)b.setAttribute('aria-selected',b.dataset.tab===tab);content.replaceChildren();if(it&&mode!=='sentence')content.append(E('div','selected-en',selectedText()));if(original&&s.original===undefined)content.append(E('p','warning','補完前の原文は未収録です。'));if(mode==='word'&&it){
-content.append(wordButton(s,it),detail('文脈上の意味',it.meaning),detail('原形・品詞',[it.lemma,it.pos].filter(Boolean).join(' / ')));if(it.grammar)content.append(detail('語法',it.grammar))}else if(it&&mode==='phrase'){content.append(detail('フレーズの和訳',it.translation,it.role?`${it.role} ${roleNames[roleKey(it.role)]}`:''));if(it.grammar)content.append(detail('構文',it.grammar))}else if(it&&mode==='structure'){content.append(detail((it.role||it.type||'構文')+' '+(roleNames[roleKey(it.role)]||''),it.grammar||it.description||it.translation,it.text))}
+content.append(detail('文脈上の意味',it.meaning),detail('原形・品詞',[it.lemma,it.pos].filter(Boolean).join(' / ')));if(it.grammar)content.append(detail('語法',it.grammar))}else if(it&&mode==='phrase'){content.append(detail('フレーズの和訳',it.translation,it.role?`${it.role} ${roleNames[roleKey(it.role)]}`:''));if(it.grammar)content.append(detail('構文',it.grammar))}else if(it&&mode==='structure'){content.append(detail((it.role||it.type||'構文')+' '+(roleNames[roleKey(it.role)]||''),it.grammar||it.description||it.translation,it.text))}
 if(tab==='natural'){const full=E('p','translation',s.translation||'和訳は未収録です。');if(it&&mode!=='sentence'){const d=E('details','detail-card');d.append(E('summary','','一文全体の和訳'),full,E('span','pill',sources[s.translation_source]||'出典未指定'));content.append(d)}else content.append(full,E('span','pill',sources[s.translation_source]||'出典未指定'))}else if(tab==='literal'){content.append(E('p','translation',s.literal_translation||'直訳は未収録です。'))}else{content.append(E('p','translation',s.grammar||'構文解説は未収録です。'));const parts=collection(s,'structure');if(parts.length){content.append(legend());for(const p of parts){const b=btn('',()=>{if(mode!=='structure')switchMode('structure');selectSentence(s.id,p.id,p.start)},'detail-card');b.style.textAlign='left';b.style.width='100%';append(b,E('div','role-'+roleKey(p.role),`${p.role||p.type||'構文'} · ${p.text}`),E('div','small muted',[p.translation,p.grammar||p.description].filter(Boolean).join(' — ')||'解説未収録'));b.firstChild.style.color='var(--role)';content.append(b)}}}
 if(tab!=='natural')content.append(E('span','pill','自然な和訳の出典：'+(sources[s.translation_source]||'未指定')));if((mode==='phrase'||mode==='word'||mode==='structure')&&!it){const options=collection(s,mode);if(options.length){const d=E('div','stack');d.append(E('div','small muted','選択できる語句'));for(const x of options){d.append(btn(x.text+(x.role?' · '+x.role:''),()=>selectSentence(s.id,x.id,x.start)))}content.append(d)}else content.append(E('p','small muted','この文の語句データは未収録です。'))}else if(it){const overlaps=collection(s,mode).filter(x=>x.id!==it.id&&x.start<it.end&&x.end>it.start);if(overlaps.length){const d=E('div','row');d.append(E('span','small muted','重複する語句：'));for(const x of overlaps)d.append(btn(x.text,()=>selectSentence(s.id,x.id,x.start)));content.append(d)}}
-if(!original&&!(mode==='word'&&it))content.append(btn('＋ 単語・熟語を選んで追加',()=>chooseWord(s)));
+updateStudyActions(s,it);
 if(s.words.length&&mode!=='word'){const words=E('details','detail-card');words.append(E('summary','','単語・熟語（'+s.words.length+'）'));for(const w of s.words)words.append(E('p','small',`${w.text} — ${w.meaning||'意味未収録'}${w.pos?' / '+w.pos:''}`));content.append(words)}if(!original&&s.answers.length){const d=E('details','detail-card');d.append(E('summary','','正答・補完箇所'));for(const a of s.answers)d.append(E('p','small',`${a.blank?`(${a.blank}) `:''}${a.answer||'削除'}${a.grammar?' — '+a.grammar:''}`));content.append(d)}const marks=progress().bookmarks.filter(b=>b.sid===s.id&&b.kind===active.kind&&b.item===active.item);if(marks.length)content.append(E('p','small muted','保存済み'+(marks[0].note?' · '+marks[0].note:'')));content.scrollTop=0}
 function getSelectionText(){const s=window.getSelection();if(!s||s.isCollapsed)return '';const a=s.anchorNode,b=s.focusNode;if(!$('article').contains(a)||!$('article').contains(b))return '';return s.toString().trim()}
 $('article').addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()};rangeText=''});$('article').addEventListener('pointerup',e=>{if(!down)return;const selected=getSelectionText();if(selected){rangeText=selected;suppressClick=Date.now()+600}else if(performance.now()-down.t>480||Math.hypot(e.clientX-down.x,e.clientY-down.y)>12)suppressClick=Date.now()+400;down=null});document.addEventListener('selectionchange',()=>{const t=getSelectionText();if(t)rangeText=t});$('article').addEventListener('click',e=>{const n=e.target.closest('.sentence');if(!n||Date.now()<suppressClick||getSelectionText())return;const seg=e.target.closest('.segment');let char=seg?+seg.dataset.start:null;const caret=document.caretRangeFromPoint?.(e.clientX,e.clientY);if(caret&&caret.startContainer.parentElement===seg)char=Math.min(+seg.dataset.end-1,+seg.dataset.start+caret.startOffset);selectSentence(n.dataset.sid,seg?.dataset.item||'',char)});$('article').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('sentence')){e.preventDefault();selectSentence(e.target.dataset.sid)}});
@@ -310,57 +330,99 @@ function settingsDialog(){const s=state.settings;const theme=E('select');for(con
 function exerciseDialog(){const orig=check('正答反映前の問題文を表示',original),answers=check('正答反映済み英文の補完箇所を表示',showAnswers),trans=check('問題文モードでも和訳を表示する',allowTranslation);dialog('問題演習・表示切り替え',orig.el,answers.el,trans.el,E('p','field-note','正答を確認するには「問題文を表示」をオフにします。原文モードでは、文字位置が異なるため一文単位で選択します。'),btn('適用',()=>{layoutChange(()=>{original=orig.i.checked;showAnswers=answers.i.checked;allowTranslation=trans.i.checked;if(original){mode='sentence';if(active)active={sid:active.sid,kind:'sentence',item:''}}if(original&&!allowTranslation)setPanel(false);renderArticle();if(panelOpen)renderPanel()},{ensure:panelOpen});closeDialog()},'primary'))}
 
 function normalizeWords(entries){return vocabularyAI.normalize(entries)}
-function wordButton(s,w){
-  const exists=vocabularyAI.duplicate(w.text)
-  const b=btn(exists?'登録済み':'＋ 単語に追加',()=>{
-    const entry={text:w.text,sentence:s.text,title:lesson.title,meaning:txt(w.meaning),
-      pos:w.pos,lemma:w.lemma,translation:s.translation}
-    if(!vocabularyAI.add(entry)&&!vocabularyAI.duplicate(w.text))return
-    b.disabled=true
-    b.textContent='登録済み'
-    if($('modal').open)renderPanel()
-    else notify('「'+w.text+'」を単語帳に追加しました')
-  })
-  b.disabled=exists
-  return b
+function savedBookmark(s){
+  return progress().bookmarks.find(b=>b.sid===s.id&&b.kind===active.kind&&b.item===active.item)
 }
-function chooseWord(s){
-  const list=E('div','stack')
-  const words=[...s.words]
-  for(const [text] of s.text.matchAll(/[A-Za-z]+(?:['’‑-][A-Za-z]+)*/g)){
-    if(!words.some(w=>w.text===text))words.push({text})
+function updateStudyActions(s,it){
+  const mark=savedBookmark(s),bookmark=$('bookmarkBtn'),add=$('addWordDirect')
+  bookmark.textContent=mark?'✓ 保存済み':'保存'
+  bookmark.classList.toggle('saved',!!mark)
+  bookmark.setAttribute('aria-label',mark?'保存済みのブックマーク・メモを編集':'ブックマークに保存')
+  add.hidden=original
+  add.textContent=mode==='word'&&it&&!isRegistered(it)?'＋ 単語':'＋ 単語・熟語'
+  add.setAttribute('aria-label','単語・熟語を単語帳に追加')
+}
+function quickBookmark(){
+  const f=current();if(!f)return
+  if(savedBookmark(f.s)){bookmarkDialog();return}
+  const p=progress(),b={id:uid(),sid:f.s.id,kind:active.kind,item:active.item,created:Date.now(),note:'',understood:false,difficult:true}
+  p.bookmarks.push(b)
+  if(!save()){p.bookmarks.pop();notify('保存できませんでした');return}
+  renderPanel();notify('ブックマーク・復習に保存しました')
+}
+function vocabularyEntry(s,w){
+  return {text:w.text,sentence:s.text,title:lesson.title,meaning:txt(w.meaning||w.translation),
+    pos:w.pos,lemma:w.lemma,translation:s.translation}
+}
+function isRegistered(w){
+  return !!vocabularyAI.duplicate(w.text)
+}
+function addWordDirect(){
+  const f=current();if(!f||original)return
+  const it=itemFor(f.s)
+  if(mode==='word'&&it&&!isRegistered(it)){
+    if(vocabularyAI.add(vocabularyEntry(f.s,it))){updateStudyActions(f.s,it);notify('「'+it.text+'」を単語帳に追加しました')}
+    else notify('単語を保存できませんでした')
+  }else chooseWord(f.s,it)
+}
+function chooseWord(s,initial=null){
+  // Display the sentence only once; each word is a tap target in its original position.
+  const tokens=[...s.text.matchAll(/[\p{L}\p{N}]+(?:['’‑-][\p{L}\p{N}]+)*/gu)]
+  const picker=E('div','inline-picker'),preview=E('p','selected-en'),meaning=E('p','small muted'),status=E('p','small muted')
+  status.setAttribute('role','status')
+  const scroll=append(E('div','word-select-scroll'),E('p','small muted','単語は1回、熟語は最初と最後の単語をタップ。'),picker)
+  let first=-1,last=-1,startNew=false,selected=null,pos=0
+  const cells=[]
+  const add=btn('単語帳に追加',()=>{
+    if(!selected||isRegistered(selected))return
+    if(!vocabularyAI.add(vocabularyEntry(s,selected))){status.textContent='保存できませんでした';return}
+    startNew=true;refresh();status.textContent='追加しました。続けて選べます。'
+    if(panelOpen)updateStudyActions(s,itemFor(s))
+  },'primary')
+  const reset=btn('選び直す',()=>{first=last=-1;startNew=false;refresh()})
+  function refresh(){
+    const a=Math.min(first,last),b=Math.max(first,last)
+    cells.forEach((el,i)=>{const on=a>=0&&i>=a&&i<=b;el.classList.toggle('on',on);el.setAttribute('aria-pressed',String(on))})
+    selected=null;status.textContent=''
+    if(a>=0){
+      const offset=tokens[a].index,end=tokens[b].index+tokens[b][0].length,text=s.text.slice(offset,end)
+      selected=s.words.find(w=>w.start===offset&&w.end===end)||s.phrases.find(w=>w.start===offset&&w.end===end)||{text}
+    }
+    preview.textContent=selected?.text||'語句を選択してください'
+    meaning.textContent=selected?.meaning||selected?.translation||''
+    meaning.hidden=!meaning.textContent
+    const exists=selected&&isRegistered(selected)
+    add.disabled=!selected||!!exists;add.textContent=exists?'登録済み':'単語帳に追加'
+    reset.disabled=!selected
   }
-  const seen=new Set()
-  for(const w of words){
-    const label=[w.text,w.meaning].filter(Boolean).join(' — ')
-    if(seen.has(label))continue
-    seen.add(label)
-    list.append(append(E('div','row between'),E('span','',label),wordButton(s,w)))
-  }
-  const tokens=[...s.text.matchAll(/[A-Za-z]+(?:['’‑-][A-Za-z]+)*/g)]
-  const picker=E('div','token-picker'),action=E('div')
-  let first=-1,last=-1
   tokens.forEach((token,i)=>{
-    picker.append(btn(token[0],()=>{
-      if(first<0||first!==last)first=last=i
+    picker.append(document.createTextNode(s.text.slice(pos,token.index)))
+    const cell=btn(token[0],()=>{
+      if(first<0||first!==last||startNew){first=last=i;startNew=false}
       else last=i
-      const a=Math.min(first,last),b=Math.max(first,last)
-      Array.from(picker.children).forEach((el,j)=>el.classList.toggle('on',j>=a&&j<=b))
-      const text=s.text.slice(tokens[a].index,tokens[b].index+tokens[b][0].length)
-      action.replaceChildren(E('p','selected-en',text),wordButton(s,s.words.find(w=>w.text===text)||{text}))
-    }))
+      refresh()
+    })
+    cells.push(cell);picker.append(cell);pos=token.index+token[0].length
   })
-  dialog('単語・熟語を選んで追加',E('p','selected-en',s.text),E('p','small muted','熟語は最初と最後の単語をタップしてください。'),picker,action,list,btn('単語帳を見る',showWords))
+  picker.append(document.createTextNode(s.text.slice(pos)))
+  if(initial&&Number.isInteger(initial.start)&&Number.isInteger(initial.end)){
+    const indices=tokens.map((t,i)=>t.index<initial.end&&t.index+t[0].length>initial.start?i:-1).filter(i=>i>=0)
+    if(indices.length){first=indices[0];last=indices.at(-1);startNew=true}
+  }
+  const actions=append(E('div','word-select-actions'),preview,meaning,append(E('div','row'),add,reset),status)
+  dialog('単語・熟語を追加',scroll,actions)
+  $('modal').classList.add('word-select');refresh()
 }
 function showWords(){closeDialog();vocabularyAI.open()}
 function modeDialog(){const list=E('div','reader-mode-options');for(const [m,label] of [['sentence','一文'],['phrase','フレーズ'],['word','単語']]){const b=btn(label,()=>{closeDialog();switchMode(m)},mode===m?'on':'');b.disabled=original&&m!=='sentence';list.append(b)}dialog('選択モード',list)}
 function lessonInfo(){const details=[E('h3','details-title',lesson.title)];if(lessonMeta(lesson))details.push(E('p','lesson-meta',lessonMeta(lesson)));if(lesson.source)details.push(E('p','source-info muted',lesson.source));if(lesson.warnings.length)details.push(E('h3','','教材の注意事項'),E('div','warning',lesson.warnings.join('\n')));dialog('教材情報',...details)}
-function readerMenu(){dialog('読解メニュー',btn('単語帳',showWords),btn('表示設定',settingsDialog),btn('正答・問題文の切り替え',exerciseDialog),btn('教材情報・注意事項',lessonInfo),btn('この教材の復習',()=>showReview(lesson.id)))}
-function panelMenu(){dialog('選択中の英文',E('p','selected-en',selectedText()),btn('コピー範囲を選ぶ',copyMenu),btn('質問文を作成（コピーのみ）',askDialog),btn('ブックマーク・メモ',bookmarkDialog),E('p','small muted',$('position').textContent))}
+function readerMenu(){dialog('読解メニュー',btn('単語帳',showWords),btn('この教材の復習',()=>showReview(lesson.id)),btn('表示設定',settingsDialog),btn('正答・問題文の切り替え',exerciseDialog),btn('教材情報・注意事項',lessonInfo))}
+function panelMenu(){dialog('選択中の英文',E('p','selected-en',selectedText()),btn('コピー範囲を選ぶ',copyMenu),btn('質問文を作成（コピーのみ）',askDialog),btn('ブックマーク・メモ',bookmarkDialog),...(!original?[btn('単語・熟語を選んで追加',()=>chooseWord(current().s,itemFor(current().s)))]:[]),E('p','small muted',$('position').textContent))}
 $('modeMenu').onclick=modeDialog;$('readerMore').onclick=readerMenu;$('panelMore').onclick=panelMenu;
 $('homeSettings').onclick=settingsDialog;$('readerSettings').onclick=settingsDialog;$('importBtn').onclick=importDialog;$('wordsBtn').onclick=showWords;$('reviewBtn').onclick=()=>showReview();$('englishReviewBtn').onclick=()=>window.open('https://english-review-mori.fancybasil16384.chatgpt.site','_blank','noopener,noreferrer');$('search').oninput=renderHome;$('backHome').onclick=home;$('exerciseBtn').onclick=exerciseDialog;for(const b of $('modes').querySelectorAll('button'))b.onclick=()=>{
   if(b.dataset.ink){setInk(inkTool===b.dataset.ink?'':b.dataset.ink);if(inkTool)notify('同じボタンをもう一度押すとスクロールできます')}
   else{setInk('');switchMode(b.dataset.mode)}
-};for(const b of $('tabs').children)b.onclick=()=>{tab=b.dataset.tab;renderPanel()};$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('closePanel').onclick=()=>layoutChange(()=>setPanel(false));$('reopen').onclick=()=>{if(active)layoutChange(()=>setPanel(true),{ensure:true,force:true})};$('copyBtn').onclick=copyMenu;$('copyDirect').onclick=()=>copyText(getSelectionText()||rangeText||selectedText());$('askBtn').onclick=askDialog;$('bookmarkBtn').onclick=bookmarkDialog;
+};for(const b of $('tabs').children)b.onclick=()=>{tab=b.dataset.tab;renderPanel()};$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('closePanel').onclick=()=>layoutChange(()=>setPanel(false));$('reopen').onclick=()=>{if(active)layoutChange(()=>setPanel(true),{ensure:true,force:true})};$('copyBtn').onclick=copyMenu;$('copyDirect').onclick=()=>copyText(getSelectionText()||rangeText||selectedText());$('askBtn').onclick=askDialog;$('bookmarkBtn').onclick=quickBookmark;$('addWordDirect').onclick=addWordDirect;$('readerReview').onclick=()=>showReview(lesson.id);
 matchMedia('(prefers-color-scheme:dark)').addEventListener?.('change',()=>{if(state.settings.theme==='system')applySettings()});
 </script><script src="./account.js"></script></body></html>
+
