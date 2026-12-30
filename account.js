@@ -56,9 +56,89 @@ function mergeAccountData(base, local, remote, preference='') {
 
 // Keep the on-screen snapshot separate from the merged cloud snapshot.
 // A stale open reader must never erase changes from another device on its next save.
+// Store large snapshots in IndexedDB, not Web Storage's small per-origin quota.
+// Only an account-scoped, tab-local pointer is kept in sessionStorage.
+const pendingPointer = 'idb:'
+let pendingIO = Promise.resolve(), pendingStorageWarning = false
+function pendingDatabase() {
+  return new Promise((resolve,reject)=>{
+    if (!globalThis.indexedDB) return reject(Error('IndexedDB unavailable'))
+    const request = indexedDB.open('margin-sync-v2',1)
+    request.onupgradeneeded=()=>request.result.createObjectStore('pending')
+    request.onsuccess=()=>resolve(request.result)
+    request.onerror=()=>reject(request.error||Error('IndexedDB open failed'))
+    request.onblocked=()=>reject(Error('IndexedDB blocked'))
+  })
+}
+async function pendingRecord(mode,operation) {
+  const db=await pendingDatabase()
+  try {
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction('pending',mode)
+      const request=operation(tx.objectStore('pending'))
+      tx.oncomplete=()=>resolve(request.result)
+      tx.onabort=()=>reject(tx.error||request.error||Error('IndexedDB transaction aborted'))
+      tx.onerror=()=>reject(tx.error||request.error||Error('IndexedDB transaction failed'))
+    })
+  } finally { db.close() }
+}
+function pendingRecordKey(key,raw) {
+  return raw?.startsWith(pendingPointer)?key+':'+raw.slice(pendingPointer.length):null
+}
+function enqueuePendingIO(work) {
+  const job=pendingIO.then(work)
+  pendingIO=job.catch(()=>{})
+  return job
+}
+async function readPendingStorage() {
+  const key=pendingKey(), raw=sessionStorage.getItem(key)
+  if (!raw) return null
+  const recordKey=pendingRecordKey(key,raw)
+  if (!recordKey) return JSON.parse(raw) // Read old-format pending data without losing it.
+  const item=await pendingRecord('readonly',store=>store.get(recordKey))
+  if (!item) throw Error('Pending sync record unavailable')
+  return item
+}
 function storePending(item) {
-  sessionStorage.setItem(pendingKey(), JSON.stringify(item))
-  pending = item
+  const key=pendingKey()
+  pending=item
+  // Serialize writes and deletions, including when a second edit arrives mid-sync.
+  void enqueuePendingIO(async()=>{
+    let previous=null
+    try {
+      previous=sessionStorage.getItem(key)
+      const pointer=pendingPointer+item.revision
+      const recordKey=pendingRecordKey(key,pointer)
+      await pendingRecord('readwrite',store=>store.put(item,recordKey))
+      // Replace legacy data only once the IndexedDB transaction has committed.
+      sessionStorage.setItem(key,pointer)
+      const oldKey=pendingRecordKey(key,previous)
+      if(oldKey&&oldKey!==recordKey)await pendingRecord('readwrite',store=>store.delete(oldKey)).catch(()=>{})
+      pendingStorageWarning=false
+    } catch {
+      // A browser may disallow IndexedDB. Keep the old storage mechanism as fallback.
+      try {
+        sessionStorage.setItem(key,JSON.stringify(item))
+        const oldKey=pendingRecordKey(key,previous)
+        if(oldKey)await pendingRecord('readwrite',store=>store.delete(oldKey)).catch(()=>{})
+        pendingStorageWarning=false
+      } catch {
+        // Don't discard the in-memory edit: cloud sync can still save it.
+        if(!pendingStorageWarning)notify('端末への一時保存ができません。同期済みになるまでタブを閉じず、設定からバックアップしてください。')
+        pendingStorageWarning=true
+      }
+    }
+  })
+}
+function clearPendingStorage() {
+  const key=pendingKey()
+  return enqueuePendingIO(async()=>{
+    try {
+      const oldKey=pendingRecordKey(key,sessionStorage.getItem(key))
+      sessionStorage.removeItem(key)
+      if(oldKey)await pendingRecord('readwrite',store=>store.delete(oldKey)).catch(()=>{})
+    } catch { /* A synced cloud revision will be recognized on the next launch. */ }
+  })
 }
 
 function queueSave() {
@@ -76,10 +156,7 @@ function queueSave() {
     const alternate = pending?.viewConflict ? JSON.parse(pending.viewConflict) : JSON.parse(desired)
     next.viewConflict = JSON.stringify(mergeAccountData(JSON.parse(lastSnapshot), JSON.parse(snapshot), alternate, 'remote').value)
   }
-  try { storePending(next) } catch {
-    notify('一時保存できません。設定からバックアップしてください。')
-    return false
-  }
+  storePending(next)
   lastSnapshot = snapshot
   if (next.viewConflict) {
     conflict = true
@@ -120,6 +197,8 @@ async function writeChanges() {
   while (pending && !conflict && !leaving) {
     syncLabel('保存中…')
     const item = pending
+    await pendingIO
+    if (pending !== item || conflict || leaving) continue
     const row = {owner: account.id, revision: item.revision, snapshot: JSON.parse(item.snapshot)}
     const table = client.from('margin_data')
     const query = item.base
@@ -151,8 +230,8 @@ async function writeChanges() {
     revision = item.revision
     cloudSnapshot = item.snapshot
     if (pending === item) {
-      sessionStorage.removeItem(pendingKey())
       pending = null
+      await clearPendingStorage()
     } else {
       // The next queued edit already includes this in-flight write.
       storePending({...pending,base:revision,baseSnapshot:cloudSnapshot})
@@ -211,9 +290,9 @@ async function logout() {
     leaving = true
     const {error} = await client.auth.signOut({scope:'local'})
     if (error) throw error
-    sessionStorage.removeItem(pendingKey())
-    leaving = true
     pending = null
+    await clearPendingStorage()
+    leaving = true
     location.reload()
   } catch {
     leaving = false
@@ -280,11 +359,11 @@ function accountDialog() {
       try { const remote=await readCloud();if(remote) download('margin-cloud-backup.json',remote.snapshot) }
       catch { notify('クラウドのバックアップを取得できませんでした。') }
     }))
-    body.append(btn('クラウドの内容を読み直す',()=>{
+    body.append(btn('クラウドの内容を読み直す',async()=>{
       if (!confirm('このタブの未同期の変更を破棄しますか？')) return
       leaving = true
-      sessionStorage.removeItem(pendingKey())
       pending = null
+      await clearPendingStorage()
       lastSnapshot = JSON.stringify(state)
       location.reload()
     }))
@@ -329,13 +408,15 @@ async function startReader() {
         const remote = await readCloud()
         revision = remote?.revision ?? null
         cloudSnapshot = JSON.stringify(remote ? normalizeBackup(remote.snapshot) : state)
-        pending = JSON.parse(sessionStorage.getItem(pendingKey()))
+        pending = await readPendingStorage()
         if (pending && pending.revision === revision) {
-          sessionStorage.removeItem(pendingKey())
           pending = null
+          await clearPendingStorage()
         }
         if (pending && typeof pending.baseSnapshot !== 'string' && pending.base === revision) {
           storePending({...pending,baseSnapshot:cloudSnapshot})
+        } else if (pending) {
+          storePending(pending)
         }
         if (pending) state = normalizeBackup(JSON.parse(pending.snapshot))
         else if (remote) state = JSON.parse(cloudSnapshot)
