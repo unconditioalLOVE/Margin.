@@ -5,7 +5,8 @@ const projectUrl = 'https://jtubcmxnncbkxeavmjkl.supabase.co'
 const publishableKey = 'sb_publishable_2ydgcUQhAItIgh5VFEEB3w_aw3XhpRY'
 
 let client, account, pending, saving, conflict = false
-let lastSnapshot, revision = null
+let lastSnapshot, cloudSnapshot, revision = null
+let saveTimer, retryTimer, conflictInfo = null
 const accountButton = $('account')
 const configured = projectUrl && publishableKey
 const pendingKey = () => 'margin.pending.' + account.id
@@ -15,33 +16,108 @@ function syncLabel(message) {
   if ($('syncStatus')) $('syncStatus').textContent = message
 }
 
+function mergeAccountData(base, local, remote, preference='') {
+  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  const overlaps=[];
+  function merge(b,l,r,path){
+    if(equal(l,b))return r;
+    if(equal(r,b)||equal(l,r))return l;
+    const field=path.at(-1);
+    if(path.length===1 && field==='last')return l;
+    if(path[0]==='progress'&&path.length===3){
+      if(field==='lastViewed')return Math.max(l||0,r||0);
+      if(['selected','anchor','selectedAnchor','scrollTop','mode','original','showAnswers','allowTranslation','inkHidden'].includes(field))return l;
+    }
+    if(object(l)&&object(r)&&(object(b)||b===undefined)){
+      const baseObject=b||{};
+      return Object.fromEntries([...new Set([...Object.keys(r),...Object.keys(l),...Object.keys(baseObject)])].map(k=>[k,merge(baseObject[k],l[k],r[k],[...path,k])]).filter(([,v])=>v!==undefined));
+    }
+    if(Array.isArray(l)&&Array.isArray(r)&&(Array.isArray(b)||b===undefined)){
+      let key;
+      if(path.length===1&&field==='vocabulary')key=v=>v&&typeof v.text==='string'?JSON.stringify([v.text.normalize('NFKC').trim().toLowerCase(),String(v.pos||'').trim().toLowerCase()]):undefined;
+      else if(field==='read'||field==='warnings'||field==='forms')key=v=>typeof v==='string'?v:undefined;
+      else if(field==='ink')key=v=>JSON.stringify(v);
+      else if(field==='lessons'||field==='bookmarks'||field==='marks')key=v=>v&&typeof v.id==='string'?v.id:undefined;
+      if(key){
+        const lists=[b||[],l,r];const maps=lists.map(a=>new Map(a.map(v=>[key(v),v])));
+        if(maps.every((m,i)=>!m.has(undefined)&&m.size===lists[i].length)){
+          const [bm,lm,rm]=maps;
+          return [...new Set([...l.map(key),...r.map(key),...(b||[]).map(key)])].map(k=>merge(bm.get(k),lm.get(k),rm.get(k),[...path,k])).filter(v=>v!==undefined);
+        }
+      }
+    }
+    overlaps.push(path.join(' / '));
+    return preference==='remote'?r:l;
+  }
+  const value=merge(base,local,remote,[]);
+  return {value,overlaps}
+}
+
+// Keep the on-screen snapshot separate from the merged cloud snapshot.
+// A stale open reader must never erase changes from another device on its next save.
+function storePending(item) {
+  sessionStorage.setItem(pendingKey(), JSON.stringify(item))
+  pending = item
+}
+
 function queueSave() {
   const snapshot = JSON.stringify(state)
   if (lastSnapshot === snapshot) return true
-  const next = {snapshot, revision: crypto.randomUUID(), base: revision}
-  try {
-    sessionStorage.setItem(pendingKey(), JSON.stringify(next))
-  } catch {
+  const desired = pending?.snapshot ?? cloudSnapshot ?? lastSnapshot
+  const result = mergeAccountData(JSON.parse(lastSnapshot), JSON.parse(snapshot), JSON.parse(desired), 'local')
+  const next = {
+    snapshot: JSON.stringify(result.value), revision: crypto.randomUUID(),
+    base: pending ? pending.base : revision,
+    baseSnapshot: pending ? pending.baseSnapshot : cloudSnapshot
+  }
+  // Preserve any unresolved view conflict across subsequent edits.
+  if (pending?.viewConflict || result.overlaps.length) {
+    const alternate = pending?.viewConflict ? JSON.parse(pending.viewConflict) : JSON.parse(desired)
+    next.viewConflict = JSON.stringify(mergeAccountData(JSON.parse(lastSnapshot), JSON.parse(snapshot), alternate, 'remote').value)
+  }
+  try { storePending(next) } catch {
     notify('一時保存できません。設定からバックアップしてください。')
     return false
   }
-  pending = next
   lastSnapshot = snapshot
-  flush()
+  if (next.viewConflict) {
+    conflict = true
+    conflictInfo = {view:true}
+    syncLabel('更新内容の確認')
+    notify('同じ項目が別の端末で変更されました。アカウントで選択してください。')
+    return true
+  }
+  if (!conflict) {
+    syncLabel('保存待ち…')
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(flush, 350)
+  }
   return true
 }
 
 function flush() {
-  if (!pending || saving || conflict) return saving
+  clearTimeout(saveTimer)
+  clearTimeout(retryTimer)
+  if (!pending || saving || conflict || !account || leaving) return saving
   saving = writeChanges().catch(() => {
     syncLabel('未同期・再試行')
     notify('未同期です。タブを閉じずに再試行してください。')
+    if (navigator.onLine && !conflict) retryTimer = setTimeout(flush, 10000)
   }).finally(() => { saving = null })
   return saving
 }
 
+function flagConflict(remote, overlaps, legacy=false) {
+  conflict = true
+  conflictInfo = {remote, overlaps, legacy}
+  syncLabel('更新内容の確認')
+  notify(legacy ? '以前の未同期データがあります。アカウントで復元方法を確認してください。' : '同じ項目が別の端末で変更されました。アカウントで選択してください。')
+}
+
 async function writeChanges() {
-  while (pending) {
+  let races = 0
+  while (pending && !conflict && !leaving) {
     syncLabel('保存中…')
     const item = pending
     const row = {owner: account.id, revision: item.revision, snapshot: JSON.parse(item.snapshot)}
@@ -54,22 +130,69 @@ async function writeChanges() {
     if (!data) {
       const remote = await readCloud()
       if (remote?.revision !== item.revision) {
-        conflict = true
-        syncLabel('更新の競合')
-        notify('別の端末で更新されました。アカウントを確認してください。')
-        return
+        if (conflict) return
+        if (!remote) throw Error('Cloud data unavailable')
+        const latest = pending
+        const remoteSnapshot = JSON.stringify(normalizeBackup(remote.snapshot))
+        if (typeof latest.baseSnapshot !== 'string') return flagConflict(remote, [], true)
+        const result = mergeAccountData(JSON.parse(latest.baseSnapshot),JSON.parse(latest.snapshot),JSON.parse(remoteSnapshot))
+        if (result.overlaps.length) return flagConflict(remote,result.overlaps)
+        storePending({snapshot:JSON.stringify(result.value),revision:crypto.randomUUID(),base:remote.revision,baseSnapshot:remoteSnapshot})
+        revision = remote.revision
+        cloudSnapshot = remoteSnapshot
+        if (++races >= 5) {
+          syncLabel('同期を再試行中…')
+          retryTimer = setTimeout(flush, 1200)
+          return
+        }
+        continue
       }
     }
     revision = item.revision
+    cloudSnapshot = item.snapshot
     if (pending === item) {
       sessionStorage.removeItem(pendingKey())
       pending = null
     } else {
-      pending.base = revision
-      sessionStorage.setItem(pendingKey(), JSON.stringify(pending))
+      // The next queued edit already includes this in-flight write.
+      storePending({...pending,base:revision,baseSnapshot:cloudSnapshot})
     }
+    races = 0
   }
-  syncLabel('同期済み')
+  if (!conflict) syncLabel('同期済み')
+}
+
+async function resolveAccountConflict(preference) {
+  if (!conflict || !pending) return
+  try {
+    if (saving) await saving
+    const remote = await readCloud()
+    if (!remote) throw Error('Cloud data unavailable')
+    const local = pending
+    const remoteSnapshot = JSON.stringify(normalizeBackup(remote.snapshot))
+    let result
+    if(local.viewConflict) {
+      // First resolve the local-view conflict, then rebase any further cloud changes.
+      const chosen = preference==='remote'?local.viewConflict:local.snapshot
+      result = mergeAccountData(JSON.parse(local.baseSnapshot),JSON.parse(chosen),JSON.parse(remoteSnapshot),preference)
+    } else if(typeof local.baseSnapshot!=='string') {
+      // Old versions did not retain a common ancestor. Never guess deletions.
+      result = mergeAccountData({},JSON.parse(local.snapshot),JSON.parse(remoteSnapshot), 'remote')
+    } else {
+      result = mergeAccountData(JSON.parse(local.baseSnapshot),JSON.parse(local.snapshot),JSON.parse(remoteSnapshot),preference)
+    }
+    storePending({snapshot:JSON.stringify(result.value),revision:crypto.randomUUID(),base:remote.revision,baseSnapshot:remoteSnapshot})
+    revision = remote.revision
+    cloudSnapshot = remoteSnapshot
+    conflict = false
+    conflictInfo = null
+    closeDialog()
+    await flush()
+    if (!pending) notify('統合して保存しました。再読み込みすると別端末の変更も表示されます。')
+  } catch {
+    syncLabel('更新内容の確認')
+    notify('統合できませんでした。バックアップしてから再試行してください。')
+  }
 }
 
 async function readCloud() {
@@ -80,6 +203,7 @@ async function readCloud() {
 }
 
 async function logout() {
+  if (!conflict) await flush()
   if (saving) await saving
   if (pending && !confirm('未同期の変更を破棄してログアウトしますか？')) return
   document.body.inert = true
@@ -137,9 +261,25 @@ function accountDialog() {
   const status = E('p','muted',accountButton.textContent)
   status.id = 'syncStatus'
   const body = dialog('アカウント', E('p','',account.email), status,
-    E('p','field-note','別の端末での変更は再読み込みで反映されます。同期済みになってからタブを閉じてください。'),
-    btn('バックアップを保存',()=>download('margin-backup.json',state)))
+    E('p','field-note','別端末の異なる変更は自動統合します。表示への反映は再読み込みで行います。同期済みになってからタブを閉じてください。'),
+    btn('バックアップを保存',()=>download('margin-backup.json',pending?JSON.parse(pending.snapshot):state)))
   if (conflict) {
+    const legacy = conflictInfo?.legacy || (!pending?.baseSnapshot && !pending?.viewConflict)
+    body.append(E('p','warning',legacy?'旧バージョンの未同期データです。共通の更新前データがないため、両方の追加を残し、重複部分はクラウドを優先できます。削除や同じ項目への編集は自動復元できません。先にバックアップしてください。':'同じ項目に異なる変更があります。先にバックアップを保存し、重複する変更だけどちらを優先するか選んでください。'))
+    if (legacy) body.append(btn('両方の追加を統合する',()=>{
+      if(confirm('バックアップを保存しましたか？重複内容はクラウドを優先します。')) resolveAccountConflict('remote')
+    },'primary'))
+    else {
+      body.append(btn('競合箇所のみこの端末を優先',()=>{
+        if(confirm('競合した項目のみこの端末を優先します。バックアップを保存しましたか？')) resolveAccountConflict('local')
+      },'primary'),btn('競合箇所のみクラウドを優先',()=>{
+        if(confirm('競合した項目のみクラウドを優先します。バックアップを保存しましたか？')) resolveAccountConflict('remote')
+      }))
+    }
+    body.append(btn('クラウドのバックアップを保存',async()=>{
+      try { const remote=await readCloud();if(remote) download('margin-cloud-backup.json',remote.snapshot) }
+      catch { notify('クラウドのバックアップを取得できませんでした。') }
+    }))
     body.append(btn('クラウドの内容を読み直す',()=>{
       if (!confirm('このタブの未同期の変更を破棄しますか？')) return
       leaving = true
@@ -188,16 +328,24 @@ async function startReader() {
         account = data.session.user
         const remote = await readCloud()
         revision = remote?.revision ?? null
+        cloudSnapshot = JSON.stringify(remote ? normalizeBackup(remote.snapshot) : state)
         pending = JSON.parse(sessionStorage.getItem(pendingKey()))
         if (pending && pending.revision === revision) {
           sessionStorage.removeItem(pendingKey())
           pending = null
         }
+        if (pending && typeof pending.baseSnapshot !== 'string' && pending.base === revision) {
+          storePending({...pending,baseSnapshot:cloudSnapshot})
+        }
         if (pending) state = normalizeBackup(JSON.parse(pending.snapshot))
-        else if (remote) state = normalizeBackup(remote.snapshot)
+        else if (remote) state = JSON.parse(cloudSnapshot)
         lastSnapshot = JSON.stringify(state)
         syncLabel('同期済み')
-        if (pending) flush()
+        if (pending?.viewConflict) {
+          conflict = true
+          conflictInfo = {view:true}
+          syncLabel('更新内容の確認')
+        } else if (pending) flush()
       }
     } catch {
       document.body.inert = false
@@ -219,6 +367,8 @@ async function startReader() {
   await consumeDaizenTransfer()
 }
 window.addEventListener('online',flush)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
+window.addEventListener('pagehide',()=>{if(account&&!leaving)flush()})
 window.addEventListener('beforeunload',event=>{
   if (pending) { event.preventDefault(); event.returnValue = true }
 })
