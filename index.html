@@ -560,5 +560,5 @@ $('homeSettings').onclick=settingsDialog;$('readerSettings').onclick=settingsDia
   else{setInk('');switchMode(b.dataset.mode)}
 };for(const b of $('tabs').children)b.onclick=()=>{if(tab===b.dataset.tab)return;layoutChange(()=>{tab=b.dataset.tab;literalFocus=null;renderArticle();renderPanel()},{ensure:true})};$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('closePanel').onclick=()=>layoutChange(()=>setPanel(false));$('reopen').onclick=()=>{if(active)layoutChange(()=>setPanel(true),{ensure:true,force:true})};$('copyBtn').onclick=copyMenu;$('copyDirect').onclick=()=>copyText(getSelectionText()||rangeText||selectedText());$('askBtn').onclick=askDialog;$('bookmarkBtn').onclick=quickBookmark;$('addWordDirect').onclick=addWordDirect;$('readerReview').onclick=()=>showReview(lesson.id);
 matchMedia('(prefers-color-scheme:dark)').addEventListener?.('change',()=>{if(state.settings.theme==='system')applySettings()});
-</script><script src="./daizen.js?v=1"></script><script src="./account.js?v=sync-merge2"></script></body></html>
+</script><script src="./daizen.js?v=1"></script><script src="./account.js?v=idb-sync1"></script></body></html>
 
