@@ -104,7 +104,7 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manip
 .daizen-review{display:grid;gap:12px}.daizen-filters button{flex:1}.daizen-list{display:grid;gap:8px;max-height:58vh;overflow:auto;overscroll-behavior:contain}.daizen-item{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px;overflow-wrap:anywhere}.daizen-item strong{font-size:15px}.daizen-example,.daizen-meaning{white-space:pre-wrap;font-size:14px;line-height:1.55}.daizen-item .quiet{min-height:32px;font-size:13px;text-align:left;padding:4px 5px}.daizen-meaning{color:var(--muted)}
 
 .paragraph.has-paragraph-summary{margin-bottom:0}.paragraph-summary-gap{display:flex;align-items:center;justify-content:flex-end;width:100%;min-height:36px;padding:4px 0;margin:0;background:transparent;border:0;border-radius:4px;font-size:11px;font-weight:500;color:var(--muted);touch-action:manipulation;user-select:none;-webkit-user-select:none}.paragraph-summary-gap:hover,.paragraph-summary-gap:focus-visible{color:var(--accent)}
-</style>
+.exam-group{display:block;grid-column:1/-1}.exam-group>summary{cursor:pointer;padding:6px 0}.exam-section,.exam-slot:empty{display:none}.exam-section.matched{display:grid;gap:8px;margin:12px 0 4px}.exam-section>.lesson-meta{font-weight:700;font-size:16px;color:var(--accent)}.exam-slot .lesson{background:var(--bg)}@media(min-width:760px){.exam-section.matched{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}.exam-section>.lesson-meta{grid-column:1/-1}.exam-slot .lesson{height:100%}}</style>
 </head>
 <body>
 <main id="home" class="home"><div class="home-inner"><header class="home-head"><div><div class="brand">Margin.</div><div class="eyebrow">ENGLISH READING</div></div><div class="row"><button id="account" class="quiet">ログイン</button><button id="homeSettings" class="quiet" aria-label="設定">設定</button></div></header><section class="hero"><h1>英文を、読み進める。</h1><p class="muted">分からない一文だけを、必要なときに。</p></section><section id="resume" class="resume" hidden></section><div class="actions"><button id="importBtn" class="primary">＋ 教材を読み込む</button><button id="wordsBtn">単語帳</button><button id="reviewBtn">ブックマーク・復習</button><button id="englishReviewBtn" type="button">英語大全</button></div><section class="stack"><div class="row between"><h2>教材一覧</h2><span id="count" class="muted small"></span></div><input id="search" type="search" placeholder="教材名・出典で検索" aria-label="教材検索"><div id="library" class="stack"></div></section><p class="small muted">教材・単語・学習履歴はこのブラウザに保存されます。設定からバックアップできます。</p></div></main>
@@ -155,7 +155,41 @@ function stats(l){const all=l.paragraphs.flatMap(p=>p.sentences.map(s=>s.id));co
 function progressBar(pct){const bar=E('div','progress'),i=E('i');i.style.width=pct+'%';bar.append(i);return bar}
 function applySettings(){const s=state.settings;root.dataset.theme=s.theme==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):s.theme;root.style.setProperty('--font',s.font+'px');root.style.setProperty('--leading',s.leading);root.style.setProperty('--panel',s.panel);$('readerBody').classList.toggle('side',s.layout==='side')}
 function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=E('a');a.href=url;a.download=name.replace(/[\\/:*?"<>|]/g,'_');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
-function renderHome(){const query=$('search').value.trim().toLowerCase(),list=$('library');list.replaceChildren();$('count').textContent=state.lessons.length+' 教材';const last=state.lessons.find(l=>l.id===state.last);$('resume').hidden=!last;if(last){const st=stats(last);$('resume').replaceChildren(E('div','eyebrow','CONTINUE READING'),E('h2','',last.title),E('p','lesson-meta',lessonMeta(last)),E('p','small muted',`確認済み ${st.n} / ${st.total} 文 · ${st.pct}%`),progressBar(st.pct),btn('前回の続きから読む ›',()=>openLesson(last.id),'primary'))}for(const l of [...state.lessons].sort((a,b)=>progress(b).lastViewed-progress(a).lastViewed)){if(query&&!(l.title+' '+lessonMeta(l)+' '+l.source).toLowerCase().includes(query))continue;const st=stats(l),item=E('div','lesson'),open=btn('',()=>openLesson(l.id),'open-lesson');append(open,E('div','lesson-name',l.title),E('div','lesson-meta',lessonMeta(l)),E('div','small muted',`${l.paragraphs.length} 段落 / ${st.total} 文`));const row=E('div','row between');append(row,E('span','small muted',`${st.pct}%${l.warnings.length?' · 注意 '+l.warnings.length+' 件':''}`),btn('管理',()=>lessonMenu(l),'quiet'));append(item,open,progressBar(st.pct),row);list.append(item)}if(!list.children.length)list.append(E('div','empty',query?'該当する教材はありません。':'「＋ 教材を読み込む」から始めてください。'))}
+function renderHome(){const query=$('search').value.trim().toLowerCase(),list=$('library');list.replaceChildren();$('count').textContent=state.lessons.length+' 教材';const last=state.lessons.find(l=>l.id===state.last);$('resume').hidden=!last;if(last){const st=stats(last);$('resume').replaceChildren(E('div','eyebrow','CONTINUE READING'),E('h2','',last.title),E('p','lesson-meta',lessonMeta(last)),E('p','small muted',`確認済み ${st.n} / ${st.total} 文 · ${st.pct}%`),progressBar(st.pct),btn('前回の続きから読む ›',()=>openLesson(last.id),'primary'))}const sets=new Map(),groups=new Map()
+for(const l of state.lessons){
+ const m=String(l.question_number||'').normalize('NFKC').match(/^([IVX]+)\s*(?:\(([A-Z])\))?$/)
+ if(!m||!l.university||!l.year||!l.faculty)continue
+ const name=[l.university,l.year,l.faculty].join(' ')
+ if(!sets.has(name))sets.set(name,[])
+ sets.get(name).push({l,num:m[1],sub:m[2]||''})
+}
+const numerals=['Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ','Ⅶ','Ⅷ','Ⅸ','Ⅹ']
+for(const [name,entries] of sets){
+ if(!entries.some(e=>e.sub)||entries.length<2)continue
+ const box=E('details','lesson exam-group')
+ box.open=!!query||entries.some(e=>e.l.id===state.last)
+ const head=E('summary','lesson-name',name)
+ box.append(head)
+ for(const label of numerals){
+  const parts=entries.filter(e=>e.num===label.normalize('NFKC')).sort((a,b)=>a.sub.localeCompare(b.sub))
+  if(!parts.length)continue
+  const section=E('div','exam-section')
+  section.append(E('div','lesson-meta',label))
+  for(const e of parts){
+   const slot=E('div','exam-slot')
+   section.append(slot)
+   groups.set(e.l,{box,slot,section,sub:e.sub})
+  }
+  box.append(section)
+ }
+}
+for(const l of [...state.lessons].sort((a,b)=>progress(b).lastViewed-progress(a).lastViewed)){if(query&&!(l.title+' '+lessonMeta(l)+' '+l.source).toLowerCase().includes(query))continue;const st=stats(l),item=E('div','lesson'),open=btn('',()=>openLesson(l.id),'open-lesson');append(open,E('div','lesson-name',l.title),E('div','lesson-meta',lessonMeta(l)),E('div','small muted',`${l.paragraphs.length} 段落 / ${st.total} 文`));const row=E('div','row between');append(row,E('span','small muted',`${st.pct}%${l.warnings.length?' · 注意 '+l.warnings.length+' 件':''}`),btn('管理',()=>lessonMenu(l),'quiet'));append(item,open,progressBar(st.pct),row);const group=groups.get(l)
+if(group){
+ if(!group.box.parentNode)list.append(group.box)
+ group.section.classList.add('matched')
+ if(group.sub)open.firstChild.textContent=group.sub+'　'+l.title
+ group.slot.append(item)
+}else list.append(item)}if(!list.children.length)list.append(E('div','empty',query?'該当する教材はありません。':'「＋ 教材を読み込む」から始めてください。'))}
 function dialog(title,...content){$('modal').classList.remove('word-select');$('modalTitle').textContent=title;$('modalBody').replaceChildren(...content);if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0;return $('modalBody')}
 function closeDialog(){if($('modal').open)$('modal').close()}
 $('modalClose').onclick=closeDialog;$('modal').addEventListener('click',e=>{if(e.target===$('modal')){const r=$('modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog()}});
